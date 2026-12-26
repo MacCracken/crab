@@ -11,7 +11,7 @@
 **crab** 🦀 (the hermit crab — it carries its `$HOME` on its back and reaches out to grab) — the sovereign, Cyrius-native file manager for the AGNOS desktop.
 
 - **Type**: Binary
-- **License**: GPL-3.0-only
+- **License**: AGPL-3.0-only
 - **Language**: Cyrius (toolchain pinned in `cyrius.cyml [package].cyrius`)
 - **Version**: `VERSION` at the project root is the source of truth — do not inline the number here
 - **Standards**: [First-Party Standards](https://github.com/MacCracken/agnosticos/blob/main/docs/development/applications/first-party-standards.md) · [First-Party Documentation](https://github.com/MacCracken/agnosticos/blob/main/docs/development/applications/first-party-documentation.md)
@@ -37,7 +37,7 @@ Project was scaffolded with `cyrius init` (greenfield) or `cyrius port` (Rust �
 ```sh
 cyrius deps                          # resolve sibling deps
 cyrius build src/main.cyr build/crab
-cyrius test                          # auto-discovers tests/*.tcyr — [build].test is NEVER run
+cyrius test                          # runs tests/*.tcyr
 ```
 
 ## Key Principles

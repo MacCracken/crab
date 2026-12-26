@@ -1,13 +1,17 @@
 # agnos cuts a listed name at 62 bytes and says nothing — a row can name another file
 
 > ⚠ **This is crab's COPY. The canonical filing is in agnos**, at
-> `agnos/docs/development/issues/2026-11-08-readdir-cuts-a-long-name-and-says-nothing.md` — an issue about
+> `agnos/docs/development/issues/archived/2026-11-08-readdir-cuts-a-long-name-and-says-nothing.md` — an issue about
 > another repository that lives only here is one nobody who could act on it will ever read. The canonical
 > text is written from agnos's side; this copy says what it means for crab.
-> ⛔ **What it means for crab, in one line**: since 0.11.4 only the tree walk still sees a cut name, so a folder copy or
+> ⛔ **What it meant for crab, in one line**: since 0.11.4 only the tree walk still sees a cut name, so a folder copy or
 > delete stops at a name over 62 bytes.
 
-**Status:** 🟡 **PARTLY WORKED AROUND in crab 0.11.4 (2026-11-08); the rest is open upstream.** crab's panes now list
+**Status:** ✅ **CLOSED in crab 0.12.0 (2026-12-26), on agnos 1.57.18.** agnos answered all three asks in 1.57.18, and
+crab's tree walk reads `getdents#29` with `lseek#58` between its steps, so a folder copy or delete takes whole names. On an
+older agnos, which has no directory position, a walk still finishes a folder that one read lists whole; a copy stops at a
+longer one before taking anything out of it, and a delete goes on, because what it has removed is no longer listed.
+**Status at crab 0.11.4:** 🟡 partly worked around (2026-11-08), the rest open upstream. crab's panes now list
 through `getdents#29` and hold whole names. Its tree walk still reads `#101`, so a folder copy or delete stops at a name
 over 62 bytes until agnos lets `lseek#58` reposition a directory fd. Filed from crab 0.11.3 against agnos 8927c965 (1.57.17).
 

@@ -1,17 +1,45 @@
-# Handoff — **0.11.4 cut: whole names. A long file name lists, opens and deletes as itself. 0.11.3 and 0.11.2's P(-1) below it; a folder copy or delete still stops at a name over 62 bytes until agnos lets a directory fd seek**
+# Handoff — **0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-11-08. `VERSION` reads 0.11.4 and the CHANGELOG header agrees; 0.11.3 is tagged on the
-> remote (`431b4a5`).** ⛔ commit/tag/push are the operator's; re-run `git describe --tags` and
-> `git log --oneline -3` before restating this.
+> ⭐⭐ **2026-12-26. `VERSION` reads 0.12.0 and the CHANGELOG header agrees.** ⛔ commit/tag/push are the operator's;
+> re-run `git describe --tags` and `git log --oneline -3` before restating this.
+>
+> ## 0.12.0 — whole names in folders, and memory that comes back
+>
+> ⛔ **What changed underneath you:**
+> - **The tree walk reads `getdents#29`**, one batch per step, through `crab_walk_readdir`, which is the same function on
+>   both targets now. No fd stays open between steps; the position is `lseek`'s cookie. `crab_krecs_widen` and
+>   `CRAB_KREC_*` are gone. `#101` is called in one place, to explain a failed `open`.
+> - **`CRAB_WALK_NOPOS` is not the end of a folder.** An agnos before 1.57.18 gives no position in a directory: a copy stops
+>   at a folder that needs a second batch, before its first, and a delete goes on, because it always reads from the top.
+>   ⭐ The suite reaches this on Linux by setting `crab_walk_noseek`, which makes `crab_walk_seek` refuse as that agnos does.
+> - **A thumbnail decode has its own mapping** (`crab_dm_begin` / `crab_dm_end`), unmapped when the picture is made. There is
+>   no session ceiling and no `CRAB_TH_SPENT` state. ⛔ Read the pixels before `crab_dm_end`.
+> - **`CHITRA_ERR_OOM` is two things**, and `crab_dm_over` tells them apart: a picture that wants more than its allowance is
+>   too large and that is kept; a system with no memory to give is `CRAB_TH_NO_MEM`, asked again after
+>   `CRAB_THUMB_RETRY_MS`. ⛔ The gallery's walk is `crab_gal_next` now, in `src/app.cyr`, where the suite reaches it.
+> - **The gallery's range is at most `CRAB_TC_N - 1` cells**, because the preview shares the cache. With no session ceiling
+>   behind it, one picture more than the cache holds is a decode and a redraw on every idle tick, without end.
+> - **A resize goes through `crab_surface_refit`**, and the old shared buffer closes only after the new one is attached and
+>   committed. crab drives setu's buffer calls itself, so setu's fix for this did not reach it. ⚠ One frame is still open: the
+>   compositor may be in the middle of one, with the COMMIT unread, when the close lands, and agnos cannot say what was read.
+> - **`crab_volumes_build` has its own `STATFS_BUFSZ` buffer.** Since 6.7.20 cyrius's `sys_statfs` writes up to byte 56 on
+>   agnos, not the kernel's 32, and `STAT_BUFSZ` is 48 there: size every such buffer by the wrapper's own constant.
+> - `--version` prints `CYRIUS_PKG_VERSION`, which cyrius takes from the manifest, and that from `VERSION`. CI compares them.
+>
+> ⚠ **Not on the target**: ZFS, and iron. agnos 1.58.2 lists no FAT or exFAT folder, by `#29` or by `#101`, so no pane and
+> no walk goes into one, as in 0.11.4 (the kernel's code, read and not run).
+> ⚠ **The tests for the walk without positions and for a decode that fails part way have not been seen to fail.** They were
+> written for the five breaks, out of 26 tried in the new code, that no test had noticed. Break those lines before you lean
+> on them. The out-of-memory tests are later still: the first failed on the code before the repair, the rest have not been
+> seen to fail. ⚠ None of the pictures measured asks for more than its allowance, so that refusal is tested on the decoder call
+> and not through a file.
+> ⚠ **The coverage gate has little headroom**: 83 % measured (389/466), 82 % asked.
 >
 > ## 0.11.4 — whole names
 >
 > ⭐ **The record behind every pane is 257 bytes, and the pane listing is `getdents#29`.** ADR 0005 says why.
 > ⛔ **What changed underneath you:**
-> - Kernel records (`#81`, `#101`) are 64 bytes and may be indexed only as `CRAB_KREC_*`, through `crab_krecs_widen`. A kernel
->   call that writes into a `CRAB_REC_SZ` buffer is a stride bug.
-> - The tree walk still reads `#101`, so it still sees a cut name. `crab_walk_readdir`'s host arm cuts at 62 on purpose, so the
->   suite sees what agnos gives it. Both go when `lseek#58` accepts a directory fd (filed).
+> - Kernel records (`#81`, `#101`) are 64 bytes. A kernel call that writes into a `CRAB_REC_SZ` buffer is a stride bug.
 > - A name in a sentence goes through `crab_name_quoted`, or the prompt's keys fall off the line.
 > - `crab_strcpy_n` answers -1 when it cuts. Never add its result to an offset unchecked.
 > ⚠ **Not tested on ZFS**: the kernel's `#29` code was read, the QEMU runs are ext2.
@@ -41,7 +69,7 @@
 >   **Add no new render block.** A key release, a modifier edge and a no-op motion draw nothing.
 > - The `CONFIGURE` body runs when the queue is drained, not in the event arm.
 > - `crab_fs_copy` and `crab_fs_move` are gone. Tests drive the stepped path through `t_copy` / `t_move`.
-> ⛔ **Upstream, not fixed here**: agnos's readdir cuts names at 62 bytes with no signal. Filed: `docs/development/issues/2026-11-08-agnos-readdir-cuts-long-names.md`. `getdents#29` returns whole names.
+> ⛔ **Upstream, not fixed here**: agnos's readdir cuts names at 62 bytes with no signal. Filed: `docs/development/issues/archived/2026-11-08-agnos-readdir-cuts-long-names.md`. `getdents#29` returns whole names.
 > ⚠ **What main.cyr's wiring rests on**: the host tests its lifted predicates; the wiring is the 13 QEMU harnesses plus a
 > scratch harness for the collision prompt, the withdrawn question and the held-key gate. That harness lives in the session
 > scratchpad and is **not in the agnos repo**. Door and drop's second arm are UNMEASURED on 0.11.1's binary too.
@@ -57,33 +85,34 @@
 > the next change should know.
 >
 > ⚠ **0.11.0 was the ladder's number for Assisted search (M8)** until the operator gave it to the
-> 6.7.9 pin release; M8 reads `0.12.0 · Assisted search`. The order did not move.
+> 6.7.9 pin release; M8 reads `0.13.0 · Assisted search` now. The order did not move.
 >
-> ## ⭐⭐ M7 / M8: DAIMON'S SIDE NOW EXISTS — AND FIVE OTHER GATES STILL STAND
+> ## ⭐⭐ M7 / M8: DAIMON'S SIDE EXISTS — AND FOUR OTHER GATES STILL STAND
 >
-> ✅ **daimon builds AND runs on agnos** — re-derived for **2.5.5** on 2026-11-07: `cyrius build
-> --agnos` from its tag, **0 errors** (4,846,952 B); every CI job on the 2.5.5 commit passed, *"AGNOS
-> guest test"* among them.
+> ✅ **daimon builds for agnos** — re-derived for **2.6.0** on 2026-12-26: `cyrius build --agnos` from its tag, **0
+> errors** (3,599,464 B); its own CI runs it there (*"AGNOS guest test"*).
 > ⭐ **The surface the filing asked for is there.** 2.5.4's `/v1/files` (daimon ADR-010,
 > `src/api_files.cyr`): the index of the files under the operator's roots and its state, tags and
 > ratings with counts and suggestions, six smart folders as saved queries, whole-content SHA-256
 > duplicates — items 1–4, M7. 2.5.5's `GET /v1/files?q=…`: ranked, each result with a `why`, facets
-> and the folders it appears in — item 5, M8.
-> ⛔ **A closed gate is not an open feature.** What still stands, each checked on 2026-11-07:
-> 1. **Meaning.** It ranks by WORDS — `cost.method` says so; `receipt` does not find `invoice`. M8's
->    canvas says *"vector + name match"*. No local embedding model exists, so the filing stays 🟡 open.
+> and the folders it appears in — item 5, M8. 2.5.6 ranks by meaning too, given a table of word vectors, and closed
+> the filing.
+> ⛔ **A closed gate is not an open feature.** What still stands, each checked on 2026-12-26:
+> 1. **The word-vector table, on agnos.** M8's canvas says *"vector + name match"*, and daimon does that only with
+>    `--index-vectors`. agnos ships no table, so there it ranks by words, and `cost.method` says so.
 > 2. **A running index on agnos.** It is OFF unless daimon runs `serve --index-root DIR`, and nothing in
 >    agnos starts daimon that way: only its smoke scripts start daimon at all (`git grep`).
-> 3. **Auth.** The API has no caller authentication until daimon 2.6.x, so anything local can read the
+> 3. **Auth.** The API has no caller authentication until daimon 2.7.x, so anything local can read the
 >    index; reading contents is a second opt-in (`--index-content`).
 > 4. **A client in crab.** crab vendors no `net` leaf: an HTTP client to 127.0.0.1:8090 is M7's first
 >    crab-side step. (On agnos daimon listens on loopback since 2.4.4.)
-> 5. **Battery.** On agnos a walk does not pause on battery: the kernel has no power source to read.
-> ⇒ The filing: `daimon/docs/development/issues/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md`
-> (crab's copy: `docs/development/issues/2026-09-23-daimon-has-no-file-index-tags-or-ranked-search.md`).
+> ⚠ Battery, on agnos: since 1.57.18 daimon reads a machine that declares none as on mains; one that may have one reads
+> as `unknown`, and a walk runs there.
+> ⇒ The filing: `daimon/docs/development/issues/archive/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md`
+> (crab's copy: `docs/development/issues/archived/2026-09-23-daimon-has-no-file-index-tags-or-ranked-search.md`).
 > ⚠ **The release numbers are the operator's**: M7's ladder row is `0.10.0 · The index` (half shipped,
-> duplicates), and 0.12.0 is pinned to Assisted search. Whether M8 ships ranked by words, labelled so,
-> or waits for meaning is the operator's call too.
+> duplicates), and Assisted search is 0.13.0. Whether M8 ships ranked by words, labelled so,
+> or waits for a table is the operator's call too.
 > ⛔ crab still ships no crab-side indexer (it would silo the shared index) and no "unavailable" rows
 > (the VOLUMES rule). It must run without daimon: the index is an enrichment.
 >
@@ -169,7 +198,7 @@
 > (every arm in one run), **resize PARTIAL** — the harness's QEMU ceiling (no `#86` carveout): the
 > extent is refused, 16 keys answered after, repeat stops on release, no fault. Serial logs of each
 > run are in the session scratchpad; the harnesses keep only their last run in `agnos/build/crab-*/`.
-> ⚠ **Not in this release**: agnos's `issues/2026-10-09-mountlist-backend-4-zfs-shows-unknown.md`
+> ⚠ **Not in this release**: agnos's `issues/archived/2026-10-09-mountlist-backend-4-zfs-shows-unknown.md`
 > (a ZFS volume labelled "unknown") — filed against crab, untracked in the tree, not taken.
 >
 > ## 0.10.4 — daimon 2.1.4 → 2.4.3, and the transport the manifest named is gone
@@ -990,7 +1019,7 @@
 > uninstallable and flagged critical, and under 6.6.0/6.6.1 it throws 57 errors, *none in its own
 > source*, from `sigil`/`agnostik`/`agnodrm` disagreeing about `result_*` arities. All three are
 > already at their highest tag. ⇒ **Three upstream repos need the 6.6.x language before this can be
-> touched at all.** Filed at `docs/development/issues/2026-09-09-aethersafha-forwards-only-the-left-button.md`.
+> touched at all.** Filed at `docs/development/issues/archived/2026-09-09-aethersafha-forwards-only-the-left-button.md`.
 > ⚠ **aethersafha was left exactly as found** — no hand-edited `lib/`, no unverified push. Do not
 > guess a button number either; no repo defines one and X11's order is the wrong default here.
 
@@ -1064,6 +1093,7 @@
 > key-dispatch table is uncompiled on the host and unreachable by every test crab has. `render_test`
 > stayed green through the menu mutation too. That is why the decisions moved out of it.
 >
+> ✅ *(closed at 0.12.0: a decode's memory goes back, and the session ceiling below is gone)*
 > ⛔⛔ **THE HEADLINE: EVERY THUMBNAIL DECODE IS PERMANENT, AND THAT — NOT THE +115 % BINARY
 > — IS THE LIVE CONSTRAINT.** chitra makes **31 `alloc()` calls**, `chitra_image_free` is a **no-op**
 > (`return 0;`), and cyrius's `alloc` is a bump allocator whose only reclaim rewinds the whole heap.
@@ -1907,7 +1937,3 @@ crab's roadmap. Filing them is an open, un-started task.
   one LABEL (13-char name, `~` on truncation, then `/` or a size) and the mtime lives only in the
   status line. ⇒ **Rewriting a stale claim is exactly when a new one gets introduced**; check the
   replacement against the code, not against the old text.
-- CI runs only build + `cyrius test`. It **never builds `--agnos`** (the real target), never runs
-  `render_test.cyr`'s ten pixel assertions, and runs no fuzz/bench/lint/fmt/vet/deny/coverage.
-- The fuzz harness reads **none** of its input; the bench harness times an empty function. Both are
-  scaffolds, so both are green against anything.

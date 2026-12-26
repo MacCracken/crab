@@ -1,7 +1,7 @@
 # daimon has no file index, no tags and no ranked file search — M7 and M8 wait on a surface, not a build
 
 > ⚠ **This is crab's COPY. The canonical filing is in daimon**, at
-> `daimon/docs/development/issues/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md` —
+> `daimon/docs/development/issues/archive/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md` —
 > an issue about another repository that lives only here is one nobody who could act on it will
 > ever read. The canonical text is written from daimon's side; this copy says what it means for crab.
 > ⛔ **What it means for crab, in one line**: the remaining half of M7 (the disk-wide index, tags,
@@ -9,7 +9,12 @@
 > of files, no tags and no ranked results — on any target. Building for agnos was necessary, and
 > daimon has done it; it was never sufficient.
 
-**Status:** 🟡 **ANSWERED IN PART — upstream, re-read 2026-11-07 at daimon 2.5.5 (crab 0.11.1).** daimon
+**Status:** ✅ **ANSWERED UPSTREAM — daimon 2.5.6 closed its side; re-read 2026-12-26 at daimon 2.6.0 (crab 0.12.0).**
+2.5.6 ranks by meaning when its owner gives it a word-vector table (`--index-vectors`), and by words without one.
+What crab still waits for is not this filing's subject and lives in the roadmap's M7 and M8: nothing on agnos starts
+daimon with `--index-root`, the API's caller authentication is planned for daimon 2.7.x, no word-vector table ships with
+agnos, and crab has no HTTP client.
+**Status at crab 0.11.1:** 🟡 answered in part, re-read 2026-11-07 at daimon 2.5.5. daimon
 2.5.4 shipped `/v1/files` — the index, tags, ratings, smart folders and duplicates (items 1–4, M7) — and
 2.5.5 ranked search with a `why` (item 5, M8), **by words, not meaning**, which is why daimon keeps the
 filing open. The one-line summary above is 2.4.3's and stands as history. What still stands for crab

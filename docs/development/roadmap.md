@@ -79,9 +79,9 @@ at the repo root — a design canvas with three directions, each drawn full-scre
       ⭐ **And it is no longer gated by hand**: `ci.yml` runs `cyrius coverage --min 82`, so a cut
       that drops below the floor fails before anyone has to remember to look. ⚠ The floor was 85
       until 0.10.5: cyrius 6.6.8 made the tool honest (it reads `public fn` and whole files) and the
-      unchanged tree read 82 %; with `render_test` in the corpus (`[coverage] programs`) it is
-      **84 %** (347/413), and the floor sits two under it. (Verified the gate can fail: `--min 85`
-      exits 1.)
+      unchanged tree read 82 %; with `render_test` in the corpus (`[coverage] programs`) it was
+      84 % (347/413), and it is **83 %** (389/466) at 0.12.0. The two suites enter
+      93 % of the same functions (`--exec`). (Verified the gate can fail: `--min 85` exits 1.)
 - [ ] `docs/benchmarks.md` captured from a real bench harness. ⚠ **Half done**: `tests/crab.bcyr`
       no longer times `bench_noop` — it measures the sort at the cap, at 256 and at the real iron
       122 — but nothing writes `docs/benchmarks.md` from it.
@@ -91,15 +91,15 @@ at the repo root — a design canvas with three directions, each drawn full-scre
       Both defects crab has ever shipped were iron-only. ⛔ **Sequencing an iron run is the
       operator's call, not this file's.**
 - [ ] CHANGELOG complete from v0.1.0; ADRs written for every ⛔ invariant now living in comments.
-      ⚠ The CHANGELOG half is **done** — unbroken from `[0.1.0]`. **Three** ADRs exist; the *Rules
+      ⚠ The CHANGELOG half is **done** — unbroken from `[0.1.0]`. **Five** ADRs exist; the *Rules
       that outlive their milestone* section below is the shortlist of what still deserves one.
 - [x] Security audit pass — ✅ **[`docs/audit/2026-08-31-audit.md`](../audit/2026-08-31-audit.md)**,
       the first. Four findings, ranked by what an attacker gets.
       ⛔ **F1 was the trust-model finding, and it CLOSED in 0.7.6**: the gallery's idle walk covers
       only the visible range plus a row of overscan (`crab_grid_visible`) — *scrolling is consent;
-      opening a folder is not.* ⚠ What does not close: crab still runs **~22,500 lines of
-      third-party parser** (`chitra` + `sankoch`) in-process on attacker-chosen bytes, over a bump
-      allocator with no guard pages. The budgets bound memory and the visible range bounds reach;
+      opening a folder is not.* ⚠ What does not close: crab still runs **~17,700 lines of
+      third-party parser** (`chitra` + `sankoch`) in-process on attacker-chosen bytes, with
+      no guard pages. The per-image budget bounds memory and the visible range bounds reach;
       neither bounds what one crafted visible file can do.
       ⛔⛔ **One finding in the first draft was WRONG and is kept with its correction** — it claimed
       an unbounded read `crab_batch_name` cannot perform. Caught by planting the mutation the finding
@@ -230,8 +230,8 @@ Everything else in M1–M6 is done. These are the survivors, each with its reaso
 | ✅ | **0.9.3 · Symlinks** | **see that a link is a link** — marked `@`, KIND says Link — and know what each verb does with one | — | **shipped** ([ADR 0004](../adr/0004-symlinks-are-shown-preserved-and-dereferenced-on-copy.md)) |
 | ✅ | **0.9.4 · A preview that costs nothing** | arrow through a directory of large JPEGs without paying per entry — and see the picture of the file you are actually on | — | **shipped** ⛔ *and it found TWO live wrong-on-screen defects: the thumbnail lagged one file behind, and CAMERA persisted onto text files* |
 | ✅ | **0.9.5 · Pointer polish** | **mark a row with the middle button**, and see a popup's highlight follow the pointer | — | **shipped** ⛔ *and the premise was wrong: middle had DISMISSED popups since 0.8.5, in three doc sites' teeth* |
-| ✅ | **the daimon decision** | *(not a release — a ruling)* | — | **RULED 2026-09-14: DECLARED.** `cyrius.cyml` carries `[deps.daimon]` (2.5.5 as of 0.11.1, `modules = []`). ⛔ Declared, NOT linked — daimon is a binary with no `dist/`; crab reaches it over its HTTP API. ⛔ **Necessary, not sufficient**: M7 and M8 waited on a daimon surface for files; 2.5.4 / 2.5.5 added it, and other gates stand — see the next row. |
-| ◐ | **0.10.0 · The index** (M7) | ⭐ **find duplicates** (`Shift+D`, marks all but the newest) — tags and smart folders still to come | ✅ daimon builds and runs on agnos (2.5.5, re-derived 2026-11-07) · ⭐ **daimon 2.5.4's `/v1/files` holds the index, tags, ratings and smart folders** · ⛔ still: nothing in agnos starts daimon with `--index-root`; no caller auth until daimon 2.6.x; no HTTP client in crab | the index is local, background, battery-aware, and the four smart folders are real |
+| ✅ | **the daimon decision** | *(not a release — a ruling)* | — | **RULED 2026-09-14: DECLARED.** `cyrius.cyml` carries `[deps.daimon]` (2.6.0 as of 0.12.0, `modules = []`). ⛔ Declared, NOT linked — daimon is a binary with no `dist/`; crab reaches it over its HTTP API. ⛔ **Necessary, not sufficient**: M7 and M8 waited on a daimon surface for files; 2.5.4 / 2.5.5 added it, and other gates stand — see the next row. |
+| ◐ | **0.10.0 · The index** (M7) | ⭐ **find duplicates** (`Shift+D`, marks all but the newest) — tags and smart folders still to come | ✅ daimon builds for agnos (2.6.0, re-derived 2026-12-26) · ⭐ **daimon 2.5.4's `/v1/files` holds the index, tags, ratings and smart folders** · ⛔ still: nothing in agnos starts daimon with `--index-root`; no caller auth until daimon 2.7.x; no HTTP client in crab | the index is local, background, battery-aware, and the four smart folders are real |
 | ✅ | **0.10.2 · The 6.6.6 stack** | *(a pin release)* nothing new to do — the same crab on cyrius 6.6.6, sadish 0.11.2, rekha 0.9.0, kashi 1.0.10, dhancha 0.10.4, daimon 2.1.4; a `—` in a notice is one dash now (dhancha 0.10.4) | — | **shipped** ⚠ *+49 % binary, measured and pulled apart; DCE is the operator's call* |
 | ✅ | **0.10.4 · daimon 2.4.3** | *(a pin release)* nothing new to do — the declared daimon moves to the release that builds and runs on agnos, and no byte of crab moves | — | **shipped** ⛔⛆ *and re-deriving the gate found the eighth false gate: the agnos build was never M7's only one* |
 | ✅ | **0.10.5 · The 6.6.20 stack** | *(a pin release)* nothing new to do — the same crab on cyrius 6.6.20 with every dep on the tag its repo cut for it; a `…`, U+FFFD or `⌂` in a name draws its glyph (dhancha 0.10.5 takes kashi's map) | — | **shipped** ⭐ *−86 / −94 KB, 88,576 B of it kashi 1.1.1; every `path` dormant; the daimon tag verified by `cyrius deps`* |
@@ -240,21 +240,21 @@ Everything else in M1–M6 is done. These are the survivors, each with its reaso
 | ✅ | **0.11.2 · The P(-1)** | *(a hardening release)* a cancel only removes what it was writing; a prompt the listing changed under is withdrawn; a refused transfer leaves the running one alone | — | **shipped** ⭐ *11 HIGH, 21 MEDIUM, 31 LOW, 53 mutants; one frame flag replaces seven publish blocks; see `docs/audit/2026-11-08-0.11.2-p-1.md`* |
 | ✅ | **0.11.3 · dhancha 0.12.0** | *(a pin release)* on a real face a long name stops at its column instead of running over Size and Modified, and dragging a window's edge no longer costs memory for every size it passes through | — | **shipped** ⭐ *a name's overrun on Liberation Sans 69 pixel columns → 0; a 500-size drag 684 MB → 6.7 MB, in dhancha 0.12.0* |
 | ✅ | **0.11.4 · Whole names** | *(a repair)* a name of up to 255 bytes lists, opens, renames, deletes, copies and moves as itself; a delete aimed at a long name no longer removes a sibling named its first 62 bytes | — | **shipped** ⭐ *the same keystrokes under QEMU: 0.11.3 deleted the sibling, 0.11.4 deletes the file; about +1.0 MB of heap at full use* |
-| | **0.11.5 · Whole names in folders** | copy or delete a folder whose tree holds a name over 62 bytes | ⛔ agnos: `lseek#58` has to accept a directory fd (filed, `docs/development/issues/2026-11-08-agnos-readdir-cuts-long-names.md`) | when agnos lands it |
+| ✅ | **0.12.0 · Whole names in folders** | copy or delete a folder whose tree holds names of up to 255 bytes; browse pictures without running out of them; ask the program its version with `--version` | — | **shipped** ⭐ *agnos 1.57.18 lets a directory be repositioned, chitra 1.4 decodes in memory crab can give back; on cyrius 6.7.24* |
 | ✅ | **0.10.3 · Names measured by character** | **see a non-ASCII name cut where it should be** — `Über.txt` fits an eight-cell column unmarked, `—` is one cell, and a cut never strands half a character before the `~` | — | **shipped** ⭐ *one reader (`crab_char_adv` = `dh_text_decode` + the draw's per-arm advance) for both loops; the fixture face grew a mapped `Ü` because an all-`.notdef` face could not tell the scalar from its lead byte* · ⭐ *and the release ships under `CYRIUS_DCE=1` — 878,376 B on the target* |
-| | **0.12.0 · Assisted search** (M8) | ask in words and get ranked results that say **why** they matched | ⭐ **daimon 2.5.5 ranks files and says why — by WORDS**, not meaning; the canvas promises *"vector + name match"*, so the filing stays open on that · ⛔ and every M7 gate above | the query bar, the MATCH column, WHY IT MATCHED / APPEARS IN, dupes-in-set, and `SAVE AS → Smart folder…` |
+| | **0.13.0 · Assisted search** (M8) | ask in words and get ranked results that say **why** they matched | ⭐ **daimon ranks files and says why** — by words, and since 2.5.6 by meaning when it is given a word-vector table; ⛔ no such table ships with agnos · ⛔ and every M7 gate above | the query bar, the MATCH column, WHY IT MATCHED / APPEARS IN, dupes-in-set, and `SAVE AS → Smart folder…` |
 | ✅ | **0.9.6 · A drag cannot outlive its listing** | *(a fix release)* drag without a drop moving a file a prompt was asking about | — | **shipped** ⛔⛔ *two data-loss defects: no modal gate on the drop, and a row index that outlived its listing* |
 | ✅ | **0.9.7 · H1** | *(a fix release)* cancel a merged copy without losing the folder it merged into | — | **shipped** ⛔⛔⛔ *the oldest confirmed data-loss defect; MEASURED on iron both ways (0/3 → 3/3)* |
 | 🏁 | **1.0.0** | — | every box in [v1.0 criteria](#v10-criteria) | see below |
 
 ⭐⭐ **0.9.x IS COMPLETE AND ALL THREE KNOWN DATA-LOSS DEFECTS ARE CLOSED** — H1 (0.9.7) and the two
 drag defects (0.9.6), each measured on iron both ways. What remains before 1.0 is **0.10.0's
-second half, then 0.12.0**. Both waited on **a daimon surface for files**, filed 2026-09-23, and
-daimon 2.5.4 / 2.5.5 added it — by words, not meaning, for 0.12.0. ⛔⛆ The ruling (2026-09-14) and
-daimon's agnos build (2.1.7; verified at 2.4.3, 2.4.4, 2.5.0 and 2.5.5) were each recorded here as the
+second half, then 0.13.0**. Both waited on **a daimon surface for files**, filed 2026-09-23, and
+daimon 2.5.4 – 2.5.6 added it. ⛔⛆ The ruling (2026-09-14) and
+daimon's agnos build (2.1.7; verified at 2.4.3, 2.4.4, 2.5.0, 2.5.5 and 2.6.0) were each recorded here as the
 last gate in turn; each was necessary and neither was the surface. ⛔ **And the surface is not the last
 gate either**: nothing in agnos starts daimon with `--index-root`, its API has no caller auth until
-2.6.x, and crab has no HTTP client — see M7.
+2.7.x, and crab has no HTTP client — see M7.
 
 ### ✅ What blocked `0.9.0 · A real face`, and how both cleared in a day
 
@@ -301,28 +301,30 @@ scoped hook and would die at the arena's first reset.
 surface, which daimon 2.5.4 added. The `v0.10.0` this section once reserved is not a promise — M5 landed inside a patch and M6
 across seven. Re-derive the number at the cut; it is the operator's.
 
-- ◐ **Local index — daimon's side EXISTS since 2.5.4; four gates stand.** `Local · 41,208 files`,
-  `index fresh`, background indexing that `pauses on battery`. ✅ **daimon builds and runs on agnos**
-  — re-derived for 2.5.5 on 2026-11-07 (`--agnos` from its tag, 0 errors; every CI job on the 2.5.5
-  commit passed, the agnos guest test among them). ⭐ `/v1/files` (daimon ADR-010) is the filing's
+- ◐ **Local index — daimon's side EXISTS since 2.5.4; three gates stand.** `Local · 41,208 files`,
+  `index fresh`, background indexing that `pauses on battery`. ✅ **daimon builds for agnos**
+  — re-derived for 2.6.0 on 2026-12-26 (`--agnos` from its tag, 0 errors) — and its own CI runs it
+  there. ⭐ `/v1/files` (daimon ADR-010) is the filing's
   items 1–4: an index of the files under the operator's roots, its state (`none` / `building` /
   `catching_up` / `paused` / `fresh`, with progress), a re-walk for a path or everything, surviving a
   restart; built on daimon's loop in slices. ⛔ **What still stands:**
   - **nothing on agnos runs it.** It is off unless daimon is started with `serve --index-root DIR`, and
     nothing in agnos starts daimon that way — only its smoke scripts start daimon at all (`git grep`
-    over agnos, 2026-11-07);
-  - **no caller authentication until daimon 2.6.x** — anything local can read what the index holds,
+    over agnos, 2026-12-26);
+  - **no caller authentication until daimon 2.7.x** — anything local can read what the index holds,
     and reading contents is a second opt-in (`--index-content`);
   - **no client in crab** — it vendors no `net` leaf; an HTTP client to 127.0.0.1:8090 is the first
-    crab-side step;
-  - **battery** — on agnos a walk does not pause; the kernel has no power source to read (daimon filed
-    it with agnos).
-  The filing: `daimon/docs/development/issues/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md`.
+    crab-side step.
+
+  ⚠ **Battery, on agnos**: since 1.57.18 the kernel says when a machine declares no battery, and daimon
+  2.6.0 reads that as mains. A machine that may have one still reads as `unknown`, and a walk runs
+  there, so *pauses on battery* is not kept on such a machine.
+  The filing, closed at daimon 2.5.6: `daimon/docs/development/issues/archive/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md`.
   ⚠ crab will not fake an index it cannot back, and will not build its own: *crab reads the shared
   index; it does not silo its own.*
 - ◐ **Tags — daimon's side exists (2.5.4).** Manual and suggested (`SUGGESTED TAGS · src → + toolchain
   + cyrius + wip`): tags and ratings per file, batched up to 256 paths, with counts and suggestions
-  drawn from a folder's files, kept in a journal that survives a restart. ⛔ The same four gates.
+  drawn from a folder's files, kept in a journal that survives a restart. ⛔ The same three gates.
   ⇒ `Untagged` and `Unrated` still do not ship in ANY form until crab can reach it — not greyed, not
   "unavailable": a row that answers identically on every box for every file forever is the probe the
   VOLUMES entry refused.
@@ -355,7 +357,8 @@ across seven. Re-derive the number at the cut; it is the operator's.
 
 ### M8 — Assisted search (the v1.0 surface)
 
-⚠ **0.12.0 on the ladder above** (it read 0.11.0 until that number went to the 6.7.9 pin release), and the last feature release before 1.0.
+⚠ **0.13.0 on the ladder above** (0.11.0 went to the 6.7.9 pin release and 0.12.0 to whole names in folders), and the
+last feature release before 1.0.
 
 1b, **as a mode over every view**.
 
@@ -365,15 +368,15 @@ across seven. Re-derive the number at the cut; it is the operator's.
 - Dupes-within-result-set grouping
 - ⭐ **`no external service` · `index stays on device`** — stated in the canvas UI, and it is a
   promise the implementation must actually keep — and daimon keeps it: no byte leaves it.
-  ◐ **Gate: daimon — half of it cleared at 2.5.5.** `GET /v1/files?q=…` ranks files (BM25 over names
+  ◐ **Gate: daimon — cleared at 2.5.6; what is left is a table.** `GET /v1/files?q=…` ranks files (BM25 over names
   and, opted in, the first 64 KB of content), and each result carries its rank, a `why` sentence built
   from what matched, and the tags and smart folders it appears in; the answer carries the Kind · Date ·
   Size · Location facets with a refining query each, duplicates among the results, and its cost.
-  `POST /v1/files/smart` saves a question as a folder. ⛔ **It ranks by WORDS, not meaning**, and says
-  so (`cost.method`): `invoices` finds `invoice`, `receipt` does not. The canvas says *"vector + name
-  match"*, and no local embedding model exists, so the filing stays open on that. ⇒ Shipping M8 on
-  words, labelled as words, or waiting for meaning, is the operator's call. ⛔ And every M7 gate
-  stands in front of it.
+  `POST /v1/files/smart` saves a question as a folder. Since 2.5.6 it ranks by meaning as well, as the canvas's *"vector + name match"* asks, when its
+  owner gives it a table of word vectors (`--index-vectors`); without one it ranks by words, and
+  `cost.method` says which. ⛔ **No table ships with agnos**, so there it would rank by words. ⇒ Shipping
+  M8 on words, labelled as words, or waiting for a table on the image, is the operator's call. ⛔ And
+  every M7 gate stands in front of it.
 - `SAVE AS → Smart folder…` closes the loop back to M7.
 
 ---
@@ -400,9 +403,9 @@ across seven. Re-derive the number at the cut; it is the operator's.
 | item | milestone | gated on | verified |
 |---|---|---|---|
 | ✅ Proportional text | M5 → **0.9.0, SHIPPED** | ⭐ rekha 0.3.6 added the advance widths; dhancha 0.9.27 consumes them. ⭐ **0.8.8 gave the 9 one reader**, **0.8.10 derived every width from the font** and proved it against a synthetic proportional face. ⛔⛆ **The remaining gate is NOT crab's and this row said "gated on nothing" until 0.8.10 checked**: there is no TrueType face anywhere in the stack and nothing stages one onto the target (**agnos** + an operator licence ruling), and dhancha's scalable draw allocates a full-surface canvas per label per frame outside the arena (**dhancha**). See *What actually blocks 0.9.0*. | 2026-09-13 ⛔ **re-derived — the gate was real and mis-stated** |
-| The 🦀 **glyph** | M6 → later | ⛔⛆ **STILL CLOSED, AND 0.9.0 DID NOT OPEN IT — this row said the face would.** Two independent walls: `rekha_char_to_glyph` returns 0 above U+FFFF in its own code (*"format 4 is BMP-only"*) and the shipped face carries no format-12 subtable. U+1F980 is 128,896. ⚠ A third — `dh_draw_text_ink` walking ONE BYTE per glyph — fell with dhancha 0.10.4 (crab 0.10.2/0.10.3): the draw decodes UTF-8 now, so the crab reaches the cmap and the cmap has nothing; under kashi it draws `?`. ⭐ **The open road is CANVAS**, which crab already ships for thumbnails (`dh_canvas_new(&crab_thumb_draw, pix)`) — an icon is a glyph with no font. **0.9.1 shipped the DOOR** (three filled boxes) and left the crab for whoever wants to bake a bitmap. | 2026-09-21 ⛔ **re-derived again — one of three walls fell, two stand** |
-| Local index · tags · smart folders (and their sidebar rows) | M7 → **0.10.0** | ◐ **daimon's SURFACE EXISTS since 2.5.4** — `/v1/files`: index, tags, ratings, smart folders, whole-content duplicates (the 2026-09-23 filing's items 1–4). daimon builds and runs on agnos (2.5.5). ⛔ **Still gated, and not on daimon's code**: nothing in agnos starts daimon with `--index-root` (**agnos**); no caller auth until daimon 2.6.x (**daimon**, and an operator call on whether to build before it); no HTTP client in crab (**crab**). ⚠ This row said **UNGATED** from 0.10.0 because daimon was *declared*; 0.10.1–0.10.3 said blocked on the *build*; 0.10.4–0.11.0 on the surface. Each was necessary. ⚠ crab must still run WITHOUT daimon: the index is an enrichment. | 2026-11-07 ⭐ **re-derived — the surface arrived; three gates outside daimon's code stand** |
-| Assisted search | M8 → **0.12.0** | ◐ **daimon 2.5.5 ranks files with *why*, by WORDS** (`GET /v1/files?q=…`, facets, APPEARS IN, duplicates in the set). ⛔ **Not by meaning**: the canvas says *"vector + name match"*, no local embedding model exists, and the filing stays open on it. The query bar and the WHY column are crab's. ⛔ Every M7 gate stands in front of it. | 2026-11-07 ◐ **re-derived — half cleared** |
+| The 🦀 **glyph** | M6 → later | ⛔⛆ **STILL CLOSED, AND 0.9.0 DID NOT OPEN IT — this row said the face would.** One wall stands: the shipped face has no glyph for U+1F980. Two fell: `dh_draw_text_ink` decodes UTF-8 since dhancha 0.10.4, and rekha reads a cmap past U+FFFF (formats 12 and 13; crab pins 1.3.1). So the crab reaches the cmap and the cmap has nothing; under kashi it draws `?`. ⭐ **The open road is CANVAS**, which crab already ships for thumbnails (`dh_canvas_new(&crab_thumb_draw, pix)`) — an icon is a glyph with no font. **0.9.1 shipped the DOOR** (three filled boxes) and left the crab for whoever wants to bake a bitmap. | 2026-12-26 ⛔ **re-derived again — two of three walls fell, one stands** |
+| Local index · tags · smart folders (and their sidebar rows) | M7 → **0.10.0** | ◐ **daimon's SURFACE EXISTS since 2.5.4** — `/v1/files`: index, tags, ratings, smart folders, whole-content duplicates (the 2026-09-23 filing's items 1–4). daimon builds for agnos (2.6.0). ⛔ **Still gated**: nothing in agnos starts daimon with `--index-root` (**agnos**); no caller auth until daimon 2.7.x (**daimon**, and an operator call on whether to build before it); no HTTP client in crab (**crab**). ⚠ This row said **UNGATED** from 0.10.0 because daimon was *declared*; 0.10.1–0.10.3 said blocked on the *build*; 0.10.4–0.11.0 on the surface. Each was necessary. ⚠ crab must still run WITHOUT daimon: the index is an enrichment. | 2026-12-26 ⭐ **re-derived — the same three gates stand** |
+| Assisted search | M8 → **0.13.0** | ◐ **daimon ranks files with *why*** (`GET /v1/files?q=…`, facets, APPEARS IN, duplicates in the set), by words since 2.5.5 and by meaning since 2.5.6 given `--index-vectors`. ⛔ **No word-vector table ships with agnos** (**agnos**). The query bar and the WHY column are crab's. ⛔ Every M7 gate stands in front of it. | 2026-12-26 ◐ **re-derived — daimon's side is done** |
 
 ⭐ **Closed gates are not listed.** GRID (dhancha 0.9.25), the menu bar's strip (0.9.26), thumbnails
 (chitra, an operator ruling on price), sidebar PLACES and VOLUMES (agnos `mountlist`#104, minted
@@ -422,8 +425,8 @@ carry stale values rather than 0. ⇒ **Declining to approximate is what got the
 built.** ⛔ *We nearly filed the wrong syscall number: it is `mount`#11, not #23.*
 
 **What is next**: see [the ladder to 1.0](#the-ladder-to-10--what-ships-next-in-order), the single
-ordered answer. ⛔ Both of its remaining feature releases (0.10.0's second half, 0.12.0) sit behind
-the one daimon filing above; nothing else on the ladder is open.
+ordered answer. ⛔ Both of its remaining feature releases (0.10.0's second half, 0.13.0) sit behind
+M7's three gates; nothing else on the ladder is open.
 
 ## Unfinished from earlier stages — what the 2026-09-02 completeness audit left
 
@@ -456,10 +459,10 @@ the one daimon filing above; nothing else on the ladder is open.
   `docs/development/mascot.md` asks. An unknown flag names itself, prints help and exits 2.
   ⛔ **A flag is never ambiguous with a path** — `crab_path_usable` requires an absolute path, so a
   `-x` could only ever have been refused as "left path unusable", which names the wrong problem.
-  ⚠ **No `--version`, deliberately**: `VERSION` is the single source of truth and no build-time
-  define reaches a source file, so the string would be a second copy that drifts. `--version` is
-  honestly UNKNOWN rather than a lie. ⚠ On agnos the surface is unreachable today (the launcher
-  spawns `/bin/crab` with no arguments and a shell cannot start it at all) — recorded, not pretended.
+  ✅ **`--version` (also `-V`) since 0.12.0**: cyrius gives a program its manifest's version as
+  `CYRIUS_PKG_VERSION`, and the manifest reads `VERSION`, so there is no second copy to drift. ⚠ On agnos the
+  flags work at the shell (QEMU, 2026-12-26); the launcher spawns `/bin/crab` with no arguments, and a shell cannot open
+  its window.
 - ✅ **AN OVERWRITE POLICY — CLOSED (0.8.7): ask, per collision.** A collision **stops** the walk and
   names the file; `r` replace · `s` skip · `k` keep both · `Esc` stop, with `a` arming an **all** that
   applies the next answer to the rest. ⛔ Directories MERGE — only files ask, because that is where
@@ -621,7 +624,8 @@ Pulled out of M1–M4 when those sections collapsed, because each still governs 
 
 ### Testing and CI — what the gate does, and what it still cannot see
 
-⭐ **CI runs nine steps** — `deps --locked` + `deps --verify`, host build, **`--agnos` build**, `cyrius test`,
+⭐ **CI runs ten steps** — `deps --locked` + `deps --verify`, host build, the program's `--version` against `VERSION`,
+**`--agnos` build**, `cyrius test`,
 **`render_test`**, `fuzz`, a per-file `fmt --check` loop, `coverage --min 82`, and `vet` + `deny`.
 `release.yml` gates on that workflow, so a tag inherits all of it. What it deliberately omits, and
 why, is recorded in `ci.yml` itself.
@@ -635,18 +639,16 @@ why, is recorded in `ci.yml` itself.
   class 0.4.13 and 0.7.6 shipped needs no hand check any more.
 - ✅ **Verify the daimon tag — CLOSED at 0.10.5.** `modules = []` clones and pins it: `tag = "9.9.9"`
   fails `cyrius deps` (rc=1). Through 0.10.4 only a hand `git ls-remote` caught a phantom.
-- **Make the toolchain sync walk the WHOLE vendored tree.** `cyrius lib sync` walks only the declared
-  `[deps].stdlib` set, so transitive leaves go stale across a bump silently. At the 6.5.41 bump it
-  left three `thread_*` leaves behind; `lib/atomic.cyr` escaped only because it happens to be
-  byte-identical between the two versions. A bump can also ADD a leaf — 6.5.41 brought
-  `lib/hashseed.cyr` in untracked and grew the lock from 48 to 49. Reconcile the whole tree,
-  `git status lib/` **and** the lock count.
+- ✅ **The vendored tree is checked whole — CLOSED at 0.11.0, by the toolchain.** `cyrius lib sync` walks only the
+  declared `[deps].stdlib` set, so transitive leaves used to go stale across a bump in silence. CI's `cyrius deps
+  --locked` compares every file of `lib/` with what the tags and the pin resolve, and the pin procedure above rebuilds
+  `lib/` from nothing. ⚠ A bump can still add a file nobody has committed: `git status lib/`.
 - **Enforce `state.md` currency.** It has rotted three times, once across eleven releases, and the
   file diagnoses why itself: nothing gates it. The same absence let `handoff.md` carry a table six
   rows wrong and `README.md` § Status be wrong in both directions.
 - **Decide whether `cyrius lint --strict` becomes a gate.** It works (exit 2). The price is
-  reformatting **147** over-long lines (>120 cols, measured 2026-09-13) — **17** in `src/main.cyr`,
-  **119** in `tests/crab.tcyr`, **11** in `tests/crab.fcyr`. ⚠ It was **83** at 0.7.7 and has nearly
+  reformatting **170** over-long lines (>120 cols, measured 2026-12-26) — **3** in `src/app.cyr`, **14** in
+  `src/main.cyr`, **142** in `tests/crab.tcyr`, **11** in `tests/crab.fcyr`. ⚠ It was **83** at 0.7.7 and has
   doubled since, almost entirely in the SUITE rather than the event loop — so the "widest mechanical
   edit in the most sensitive file" framing no longer holds; the cost is now mostly in tests.
   **Re-count at the cut, never quote this number.** ⛔ Its own change, suite run before and after.
@@ -706,7 +708,7 @@ The parts a green CI still does not prove:
   cause was identical both times: written once, correctly, and never re-read at a cut. Nothing gates
   it, which is the same absence that let `state.md` rot three times.
 - **Write ADRs for the ⛔ invariants that still live only in source comments.** A comment dies with
-  the line it annotates. The shortlist is *Rules that outlive their milestone*, above; three ADRs
+  the line it annotates. The shortlist is *Rules that outlive their milestone*, above; five ADRs
   exist so far.
 - **`docs/benchmarks.md`, written from the bench harness.** A v1.0 criterion, and the harness half is
   done — it measures the sort at 1024, at 256 and at the real iron 122. Nothing writes the document.
@@ -721,12 +723,6 @@ flight.
 
 - **Give the stat trace an arm that works where it is needed.** On agnos the compositor spawns crab,
   so `CRAB_STAT_TRACE=1` set in a shell never reaches it.
-- **Close or formally park the `--win` failure.** `sys_socket` / `sys_connect` are absent from the
-  Windows syscall table and nothing in crab causes it; Windows is not a declared target. Park it in
-  writing or stop listing it.
-- **Correct the CHANGELOG's harvested-deferral count.** `[0.5.0]` records *"39 deferrals were
-  harvested"*; 34 numbers were ever written down. Five were assigned and never transcribed and no
-  subject can be recovered — say so, rather than leaving a reader hunting them.
 
 ---
 
@@ -734,7 +730,7 @@ flight.
 
 - **A theme switcher, a palette, or any crab-owned colour UI** — the compositor owns theming. This is
   the most likely thing to be asked for and the answer is architectural, not a preference.
-- **Windows as a target** — `--win` fails on two absent syscall stubs and nothing in crab causes it.
-  crab is an AGNOS desktop application.
+- **Windows as a target** — `--win` does not build, and that is parked: `lib/setu.cyr`'s shared buffers use `O_CLOEXEC`,
+  `O_NONBLOCK` and Unix error names that cyrius's Windows peer does not define. crab is an AGNOS desktop application.
 - **Network / remote filesystems** — crab is local-first by design.
 - **A plugin system.**

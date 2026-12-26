@@ -17,7 +17,8 @@
 > nobody. Measured on QEMU 2026-09-13 with `agnos/scripts/harness/crab-pointer-test.py`.
 
 
-**Status:** 🔴 **OPEN — a DESIGN decision, not a bug in either repo's code. MEASURED on QEMU
+**Status:** ✅ **CLOSED by aethersafha 0.16.25 (2026-09-13)**, as the note at the top says.
+**Original status:** 🔴 OPEN — a DESIGN decision, not a bug in either repo's code. **MEASURED on QEMU
 2026-09-13** (`agnos/scripts/harness/crab-pointer-test.py`), not only read. Filed by crab while
 putting crab on QEMU for the first time since 0.7.0.
 ⚠ Found in passing: `println(lnch_name_at(lsel))` after *"launching from the launcher:"* prints the

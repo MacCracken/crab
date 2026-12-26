@@ -20,12 +20,6 @@
 enum CrabRec {
     CRAB_REC_SZ   = 257;     # bytes per record: 255 of name, its NUL, the type byte
     CRAB_REC_TYPE = 256;     # offset of the type byte within a record
-    # ⛔ THE KERNEL'S OWN RECORD, `#81` / `#101`: 64 bytes, a name cut at 62, type at +63. Only the tree
-    # walk still reads one, because `#29` cannot resume once its fd is closed. `crab_krecs_widen`
-    # turns them into the record above, and nothing else may index them.
-    CRAB_KREC_SZ   = 64;
-    CRAB_KREC_TYPE = 63;
-    CRAB_KREC_NAME_CHARS = 62;
     # ⛔ THE BYTE'S VALUES BELONG BESIDE THE BYTE'S OFFSET, AND 0.9.3 LEARNED IT THE SLOW WAY. These
     # were declared in `app.cyr`, which is ABOVE `ui.cyr` in the include order — so the moment
     # `ui.cyr` started naming them (the `@` marker, the KIND column, the delete prompt) the

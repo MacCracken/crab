@@ -75,11 +75,11 @@ crab is another **view onto the sovereign memory layer**, not app-with-its-own-A
   contradicted by the *Status* bullet below it the whole time. Cut, not annotated.
 - **AI-native organization via `daimon`'s vector store** — semantic file finding
   (RAG), duplicate detection, auto-tagging by content, predictive organization.
-  ⚠ **daimon is declared as of 0.10.0** (`[deps.daimon]`, 2.5.5), and it builds and runs on agnos.
-  Since 2.5.4 it holds a file index with tags, ratings and smart folders, and since 2.5.5 it ranks
-  files — by words, not yet by meaning. ⛔ crab does not use it yet: nothing on agnos starts its
-  index, and crab has no client for it, so the surfaces below still wait (filed in daimon,
-  2026-09-23).
+  ⚠ **daimon is declared as of 0.10.0** (`[deps.daimon]`, 2.6.0), and it builds and runs on agnos.
+  Since 2.5.4 it holds a file index with tags, ratings and smart folders, and it ranks files by
+  words (2.5.5) or, given a word-vector table, by meaning (2.5.6). ⛔ crab does not use it yet:
+  nothing on agnos starts its index, no such table ships with agnos, and crab has no client for it,
+  so the surfaces below still wait.
   This is the **same substrate `mneme` rides**: crab is *files-as-memory* to
   mneme's *notes-as-memory*. It reads the shared index; it does not silo its own.
 - **Local-first, no external service** — the whole point of a sovereign store.
@@ -159,8 +159,7 @@ view of **one** pane (the A/B switcher still moves between them) and it shows no
 there is honestly no parent. ⚠ In a window too narrow to hold both honestly the context column is
 **dropped, not squeezed** — you keep the listing.
 ⛔ **A gallery never blocks on decoding.** Pictures are decoded one per idle tick and cached, so
-opening a folder of a thousand files costs one frame and the thumbnails fill in as you look at them —
-and stop on their own when the session's decode budget is spent.
+opening a folder of a thousand files costs one frame and the thumbnails fill in as you look at them.
 
 **The preview column** (M5): `p` opens a right-hand inspector for the selected entry — NAME · KIND ·
 SIZE · MODIFIED · DIMENSIONS · CAMERA · SHOT, and a **thumbnail** for PNG, JPEG, GIF and BMP.
@@ -169,26 +168,23 @@ straight out of the file header with no decoder at all; thumbnails go through `c
 **decoded off the idle tick**, so neither ever lands on the arrow-key path. ⚠ **The width rule is
 derived, not drawn**: the preview may not cost a pane its SIZE column, so it needs a window of
 303 px and refuses out loud below that.
-⛔ **Thumbnails are budgeted, and the budgets are the feature.** The decoder's memory is never
-reclaimed on this stack, so crab refuses an image larger than ~1024×1024 *from its header* — before
-allocating — and stops decoding altogether once a session has spent 32 MB. It says which of those
-happened rather than showing a blank square.
+⛔ **A thumbnail has a memory limit, and it goes back** (0.12.0). crab refuses an image larger than
+~1024×1024 *from its header*, before decoding any of it, and says so rather than showing a blank square; what
+it says of a file over 4 MB is under *What does not*.
+Each decode gets its own memory and returns it when the picture is made or refused, so pictures never run
+out: until 0.12.0 they stopped for good once a session's decodes had used 32 MB. When the system itself has
+no memory to give, the preview says *out of memory* and crab asks again after two seconds.
 
 **What does not**:
 
-- **Thumbnails stop at about 1024×1024**, and larger images say so instead of showing one. That is
-  not a rendering limit — it is the decoder's memory, which this stack cannot reclaim. Recorded with
-  its measurements in [`docs/development/roadmap.md`](docs/development/roadmap.md).
-- **No columns (miller) view.** ⛔ **Not a `dhancha` gate** — re-derived FALSE on 2026-08-31.
-  Columns is a `BOX_H` of `LIST`s; what it is blocked on is crab's own **two-pane model**, the
-  source/destination pairing the whole write layer rests on. That is a design question, not a
-  dependency. (Roadmap M5.)
-  ⚠ **THE SIDEBAR AND VOLUMES BOTH SHIP NOW — this bullet said "and no sidebar" and named the
-  `mount`/`umount` stubs as "the one genuine block left", and it is the THIRD time this section has
-  been wrong.** `b` opens PLACES; **VOLUMES** lists each mounted filesystem over a capacity bar, on
-  agnos **`mountlist`#104** (0.8.1) for enumeration and `statfs`#103 for capacity. Grid, gallery and
-  columns all ship — see `g` above. ⇒ Under-claiming is the same failure as over-claiming, and this section's
-  own header says so.
+- **Thumbnails stop at about 1024×1024**, and a larger image says *too large to preview* instead of showing
+  one. A decode can want five times its picture's memory, and the window waits for it. The measurements are
+  in `src/app.cyr`. ⚠ crab reads only the first 4 MB of a file, and a picture cut there can say *cannot
+  decode* instead: an uncompressed BMP over 4 MB does.
+- **Columns shows one parent, not a chain of them.** It is a view of one pane with its parent beside
+  it, not a miller view several folders deep.
+- **The sidebar and its volumes ship**: `b` opens PLACES, and **VOLUMES** lists each mounted
+  filesystem over a capacity bar, on agnos `mountlist`#104 and `statfs`#103.
 - **The middle mouse button marks the row under the pointer (0.9.5)** — the same thing `Space` does,
   aimed with the mouse instead of the cursor. It is an *alias* of that key, not a verb of its own.
   ⛔ It is deliberately the safest gesture on the table: X11 numbers buttons 1/2/3 as
@@ -214,14 +210,10 @@ happened rather than showing a blank square.
 - **A copy onto an existing name asks**: `r` replace · `s` skip · `k` keep both · `Esc` stop, and `a`
   arms an *all* for the rest of the operation. Folders of the same name merge; only files ask.
 - **`crab --help` lists the keys**, `crab --about` introduces Bueller, and an unknown flag says which
-  one it did not know. ⚠ There is no `--version`: `VERSION` is the single source of truth and nothing
-  in the toolchain can inject it into the binary, so crab does not claim one it cannot keep true.
-- **`Go` on the menu bar is empty, deliberately.** The bar ships File · Edit · Go · View; `View`
-  holds the display switches (0.8.6), and `Go` is refused as a drop-down — an 11-to-17-row popup at
-  380×220 would cover the bar and the status line, and the delete prompt would draw underneath it.
-  The sidebar's keyboard route is its shape. (Roadmap M6.) ⚠ A line here said *"the sidebar has no
-  keyboard route… `Tab` is unbound"* through two releases after 0.8.3 bound it, *"no you-are-here
-  marker"* until 0.8.5 lit one, and *"`View` is empty"* until 0.8.6; re-read this list at every cut.
+  one it did not know. **`crab --version`** (also `-V`, 0.12.0) prints the number the build took from
+  `VERSION`.
+- **`Go` on the menu bar needs a window tall enough for its rows** — six fit at 380×220 — and is
+  refused out loud when they do not. The sidebar is the same list at any height.
 - **No column sorting from the headers.** The headers are labels, not buttons — `s` cycles the sort
   mode. Clicking a header does nothing, deliberately: it is not wired, rather than wired and silent.
 - **A pane shows at most 1024 entries**, a compile-time ceiling. Beyond it the listing is truncated —
@@ -231,9 +223,9 @@ happened rather than showing a blank square.
   Sans from the kernel's own `/fonts/default.ttf` through `rekha`, and every width it computes is
   derived from the face. The bitmap path remains as the fallback when no face loads.
 - **Of the AI arc, only duplicate detection exists — `Shift+D` (0.10.0), which needs no daimon.** No
-  index, no tags, no semantic find. `cyrius.cyml` carries `[deps.daimon]` (2.4.3), and daimon builds
-  and runs on agnos — but it offers no surface for files: no index, no tags, no ranked results. The
-  need is filed in daimon (2026-09-23); the index and tags wait on that, not on crab.
+  index, no tags, no semantic find. `cyrius.cyml` carries `[deps.daimon]` (2.6.0), and daimon offers
+  all three over HTTP; what is missing is something on agnos that starts its index, caller
+  authentication in daimon, and a client in crab.
   ⛔ **Declared, not linked**: daimon is a binary with no `dist/`, so crab will reach it over its HTTP
   API rather than folding an agent orchestrator into a file manager. ⚠ And crab runs without it —
   the index is an enrichment, not a precondition. (Roadmap M7–M8.)
@@ -249,7 +241,7 @@ here to 1.0 are sequenced in [`docs/development/roadmap.md`](docs/development/ro
 cyrius deps                                          # resolve stdlib + sibling deps
 cyrius build src/main.cyr build/crab                 # compile for the host
 cyrius build --agnos src/main.cyr build/crab_agnos   # for AGNOS — the real target
-cyrius test                                          # auto-discovers tests/*.tcyr — [build].test is NEVER run
+cyrius test                                          # runs tests/*.tcyr
 ```
 
 ```sh
@@ -268,4 +260,4 @@ it.
 
 ## License
 
-GPL-3.0-only
+AGPL-3.0-only

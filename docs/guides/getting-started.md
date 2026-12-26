@@ -5,24 +5,22 @@
 ```sh
 cyrius deps                              # resolve dependencies
 cyrius build src/main.cyr build/crab    # compile
-cyrius test                              # auto-discovers tests/*.tcyr — [build].test is NEVER run
+cyrius test                              # runs tests/*.tcyr
 ```
 
 ## Layout
 
-- `src/main.cyr` — entry point. Top-level `var r = main(); syscall(SYS_EXIT, r);`.
-- `tests/crab.tcyr` — **the suite.** Every unit case goes here; `cyrius test` auto-discovers it.
-  ⚠ `cyrius.cyml`'s `[build].test` now points at `tests/`, but **it is inert either way** — proven
-  by pointing it at a file that exits 1 and watching `cyrius test` still return 0. Do not treat it
-  as a gate. The gate is `cyrius test` itself, plus the steps in `.github/workflows/ci.yml`.
-- `tests/crab.tcyr` — primary test suite (`cyrius test` auto-discovers).
+- `src/main.cyr` — entry point. It ends in a bare `_entry();`, which calls `main` and exits through `SYS_EXIT`.
+- `tests/crab.tcyr` — **the suite**: the renderer, the views, the keys and the parsers.
+- `tests/hardening.tcyr` — the write layer against real files, and what the P(-1) audit found.
+- `src/render_test.cyr` — the pixel assertions. `cyrius test` does not run it; `.github/workflows/ci.yml` does.
 - `tests/crab.bcyr` — benchmarks (`cyrius bench`).
 - `tests/crab.fcyr` — fuzz harness (`cyrius fuzz`).
 
 ## Adding a feature
 
 1. Edit `src/main.cyr` (or add a new module and `include` it).
-2. Add a test case to `tests/crab.tcyr`.
+2. Add a test case to one of the suites in `tests/`.
 3. Run `cyrius test`.
 4. Bump `VERSION` and add a CHANGELOG entry before tagging.
 

@@ -24,13 +24,14 @@ jobs:
         # the pin and hand it to the canonical upstream installer, which
         # fetches + lays out $HOME/.cyrius/{bin,lib}. Do NOT hand-roll
         # curl+tar+cp — scripts/install.sh is the supported entry point
-        # (matches patra / sigil).
+        # (matches patra / sigil). ⛔ Downloaded, then run: in `curl … | sh` a
+        # failed download is an empty script, which succeeds.
         run: |
           set -e
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Resolve dependencies
@@ -68,6 +69,10 @@ jobs:
           mkdir -p build
           CYRIUS_DCE=1 cyrius build src/main.cyr build/${{ github.event.repository.name }}
 
+      - name: The program says which version it is
+        # The number is compiled in from `[package].version`, which is the VERSION file.
+        run: test "$(./build/${{ github.event.repository.name }} --version)" = "crab $(cat VERSION)"
+
       - name: Build (--agnos — the target that actually ships)
         # ⛔⛔ THIS STEP IS NOT A TIDINESS ITEM. `src/main.cyr` wraps its whole event loop in a
         # single `#ifdef CYRIUS_TARGET_AGNOS` with **no `#else`**, the key-dispatch table included. The host build above does not compile ONE of them, so a
@@ -83,8 +88,8 @@ jobs:
         # ⭐ Since cyrius 6.6.17 `cyrius test` RUNS the `[build].test` entry as well as auto-discovering
         # `tests/*.tcyr` — measured on 6.6.20: pointing it at a file that fails turns this step red
         # (rc=1). `test = "tests"` names the directory the walk already covers; each `.tcyr` runs once.
-        # ⚠ It needs `build/` and `build/crab` to exist — 134 assertions write fixtures into a
-        # relative `build` dir and one hard-codes `build/crab` — which the host build above provides.
+        # ⚠ It needs `build/` and `build/crab` to exist — the suite writes its fixtures into a relative
+        # `build` dir and runs `build/crab` for its flags — which the host build above provides.
         run: cyrius test
 
       - name: render_test — the pixel assertions
@@ -136,12 +141,11 @@ jobs:
 
       - name: Coverage floor
         # ⚠ REFERENCE coverage — a floor, not a correctness proof, and the tool says so itself.
-        # The v1.0 criterion is 80%; the floor sits two points under the measurement, so it gates with
-        # headroom rather than being a rubber stamp: 82 against a measured 83% (374/448 at 0.11.4,
-        # `render_test` in the corpus via `[coverage] programs`). It was 85 against
-        # 87% until cyrius 6.6.8 made the tool honest — it now reads `public fn` and whole files, and
-        # crab's ui.cyr + app.cyr had hidden 49 fns past its old 256 KiB buffer — so the same tree
-        # read 82%.
+        # The v1.0 criterion is 80%. The floor was set two points under the measurement; at 0.12.0 it
+        # measures 83% (389/466, `render_test` in the corpus via `[coverage] programs`), so the ninth new
+        # function that no test names turns this step red. It was 85 against 87% until cyrius 6.6.8 made
+        # the tool honest — it now reads `public fn` and whole files, and crab's ui.cyr + app.cyr had
+        # hidden 49 fns past its old 256 KiB buffer — so the same tree read 82%.
         # Verified it can fail: `--min 85` exits 1 with `coverage gate FAILED`.
         run: cyrius coverage --min 82
 
@@ -155,15 +159,16 @@ jobs:
       # than oversights:
       #   - `cyrius bench` — the harness is real and measures the sort, but a timing on a shared
       #     runner is noise, and a step that cannot fail is not a gate. It is run locally, and
-      #     `docs/benchmarks.md` is where its numbers belong — see the roadmap's 0.7.8 batch.
+      #     `docs/benchmarks.md` is where its numbers belong — see the roadmap's *Documentation debt*.
       #   - `cyrius lint` — exits 0 no matter what it finds, so it CANNOT gate. `cyrius lint --strict`
-      #     does (exit 2), but it fails today on 171 pre-existing over-long lines — 3 in
-      #     `src/app.cyr`, 14 in `src/main.cyr`, 143 in `tests/crab.tcyr`, 11 in `tests/crab.fcyr`
-      #     (175 lint warnings in all, counting 4 consecutive-blank-line hits; measured at 0.11.4). Turning it on means reformatting the event loop — the
-      #     widest mechanical edit in the most sensitive file — and that is its own change, not a
-      #     rider on this one — see the roadmap's 0.8.0 batch.
+      #     does (exit 2), but it fails today on 170 pre-existing over-long lines — 3 in
+      #     `src/app.cyr`, 14 in `src/main.cyr`, 142 in `tests/crab.tcyr`, 11 in `tests/crab.fcyr`
+      #     (174 lint warnings in all, counting 4 consecutive-blank-line hits; measured at 0.12.0).
+      #     Turning it on means reformatting the event loop — the widest mechanical edit in the most
+      #     sensitive file — and that is its own change, not a rider on this one — see the roadmap's
+      #     *Still to automate*.
       #     ⭐ Its content rules do run clean: cyrius 6.7.11's write-length rule (a literal written
       #     with a length that is not its byte count — setu 0.9.1's fix) and `load*(&a + K)` overrun
-      #     rule report nothing in any of the eight files.
+      #     rule report nothing in any of the nine files.
       #   - `cyrius audit` — bundles lint+test+bench and therefore exits 1 on those same lint
       #     warnings. It becomes usable here the day `--strict` does.

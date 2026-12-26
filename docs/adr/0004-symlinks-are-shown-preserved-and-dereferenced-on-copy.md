@@ -15,7 +15,8 @@ Three facts shaped the answer, and two of them were only found by reading the ke
 1. ⛔ **readdir cannot tell crab a link is a link.** agnos's `ext2_readdir_at_sys` writes a 64-byte
    record and sets byte 63 with `var t = 0; if (ftype == 2) { t = 1; }` — one bit, DIR or not. So
    `EXT2_FT_SYMLINK` arrives indistinguishable from a regular file. crab has never had the
-   information to show.
+   information to show. *(Since 0.12.0 the walk reads `getdents#29`, whose type byte names a link; the walk still
+   descends only into a directory.)*
 2. ⭐ **The stat sweep already visits every entry.** `crab_stat_batch` walks 32 entries per idle tick
    until none is pending, whatever the sort mode — the synchronous storm in `crab_stat_for_listing`
    is only for a SIZE or MTIME sort, which cannot order anything without the data. So asking `lstat`

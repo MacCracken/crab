@@ -28,7 +28,9 @@ but rewinds the *whole* arena, which would invalidate the pane paths, the readdi
 compositor client struct — so crab cannot call it.
 
 **Therefore: every byte a render touches with plain `alloc()` is retained for the life of the
-process.** That has not changed and will not. What changed is that crab's render path no longer uses
+process.** *(One thing is given back: since 0.12.0 a thumbnail's decode memory comes from the stdlib's
+`freelist`, one mapping per decode, and is unmapped when the picture is made.)*
+That has not changed and will not. What changed is that crab's render path no longer uses
 plain `alloc()` — dhancha 0.9.15 lets a caller supply a per-frame arena, and `arena_reset` is a bump
 back to base with no free list.
 
@@ -130,7 +132,8 @@ byte, which is the part the conclusion rested on.
   arena is what makes rebuilding free — the tree is still rebuilt.
 - ⚠ **`lib/` is not what compiles.** Measured 2026-08-27: appending garbage to crab's
   `lib/dhancha.cyr` leaves the build green, while appending it to `../dhancha/dist/dhancha.cyr` fails
-  it — the `path` override compiles the sibling's `dist/` directly. Appending garbage to
+  it — the `path` override compiled the sibling's `dist/` directly (a default build ignores `path`
+  since cyrius 6.7.6, and builds `lib/` from the tags). Appending garbage to
   `lib/alloc.cyr` is also harmless: the stdlib comes from the installed toolchain. ⇒ **The stdlib's
   arena internals cannot be mutation-tested from this repo**, so the arena assertions here pin the
   observable contract (chain grew, global heap flat, chain stable) rather than the implementation.

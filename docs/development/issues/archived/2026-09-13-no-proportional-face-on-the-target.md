@@ -91,7 +91,7 @@ kashi owns AGNOS's **bitmap console fonts** by design — PSF/BDF/PCF import and
 tables. It has no scalable face at all, and rekha's own README states the split: *kashi — bitmap
 glyph sources; rekha — outline / Bézier glyph sources.*
 
-⚠ And [ADR 0003](../../adr/0003-kashi-freestanding-core-over-the-library-face.md)'s written expiry
+⚠ And [ADR 0003](../../../adr/0003-kashi-freestanding-core-over-the-library-face.md)'s written expiry
 does **not** fire here. It says switch to `dist/kashi.cyr` *"the day crab needs runtime font
 LOADING"* and goes on to say, in as many words, *"Not the day proportional text lands — that is
 rekha's TrueType path, a different dependency."* crab already links rekha. Taking kashi's library

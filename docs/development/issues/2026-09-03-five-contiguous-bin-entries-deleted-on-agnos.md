@@ -2,6 +2,7 @@
 
 **Status:** 🔴 **OPEN — damage confirmed and reproducible in its SHAPE; the mechanism is NOT
 established. Filed as evidence so it is not re-derived from scratch.**
+**Re-read 2026-12-26 at crab 0.12.0:** still open. Nothing since has reproduced it, and no burn has looked for it.
 **Reported by:** agnos (operator), archaemenid iron burn, 2026-09-03, agnos **1.56.60**, crab **0.8.0**.
 **Severity:** High — it bricked the boot. AGNOS's `/bin` is not a user directory; deleting from it
 makes the machine unbootable to userland, and the operator did not find out until the next reboot.

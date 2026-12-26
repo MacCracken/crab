@@ -2,12 +2,126 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.0] — 2026-12-26 — whole names in folders, thumbnails that give their memory back, `--version`, and cyrius 6.7.24
+
+> The commit, the tag and the push are the operator's.
+
+### License
+
+- **crab is AGPL-3.0-only now.** It was GPL-3.0-only through 0.11.4, and those releases stay under the license they
+  shipped with. `LICENSE`, the manifest, the README and `crab --about` say so, and the suite checks `--about` against
+  `LICENSE`.
+
+### What an operator sees
+
+- **Copying or deleting a folder takes the long names in it.** The tree walk still saw names cut at 62 bytes, so a folder
+  copy or delete stopped at a longer one. It reads whole names now, as the panes have since 0.11.4. ⚠ This needs agnos
+  1.57.18 or later for a folder one read cannot list whole. On an older agnos a copy stops when it reaches such a folder,
+  before copying anything out of it, and says so; a delete still runs to the end.
+- **Pictures no longer run out.** A thumbnail's memory was never returned, so crab stopped making them, for the rest of the
+  session, once 32 MB had gone. Each one gives its memory back now, and *"preview budget spent"* is gone.
+- **When the system has no memory to give, the preview reads *"out of memory"* and a gallery cell *"no memory"***, and crab
+  asks again after two seconds. 0.11.4 said *"cannot decode"*, and kept saying it until the folder was listed again.
+- **A full gallery and the preview no longer push each other's pictures out.** In a window that can show more than 64
+  pictures, 1920x1080 for one, a preview of a picture outside the first 64 cells made 0.11.4 decode and draw on every
+  idle tick until its 32 MB were spent. One of the 64 places crab keeps is the preview's now, so the gallery fills 63
+  cells at a time.
+- **`crab --version`** (also `-V`) prints the version. The flags work at the agnos shell too.
+- **A ZFS volume is labelled `ZFS`** in the sidebar, not `unknown`.
+- **A resize leaves one frame, not a whole redraw, in which the desktop can read a buffer crab has given back.** crab gave
+  its old shared buffer back first and drew the new window after, and everything the desktop composited meanwhile could
+  read a buffer that was gone, or already another program's. The old one goes last now, once the desktop has been sent the
+  new one. ⚠ A frame the desktop had begun before it took that message can still read the old one: agnos gives a program no
+  way to ask whether a message was taken, and setu's own client has the same gap there. Found by reading the code, not
+  seen on a screen.
+
+### Measured
+
+Under QEMU, agnos 1.58.2 and aethersafha 0.18.3, on the DCE binary:
+
+| | 0.11.4 | 0.12.0 |
+|---|---:|---:|
+| copying a folder of 134 files, names of 1 to 200 bytes | ⛔ stopped at 6 | **134, each identical** |
+| arrowing down 110 pictures of 1024x1024: pictures read, four runs | ⛔ 9 (one run) | **96, 106, 59 and 28** |
+| ...and the picture at the end | ⛔ none | **drawn** |
+
+crab reads a picture when it is idle, so how many it reaches between two keys depends on the machine, which was busy.
+
+These runs are on builds before the *"out of memory"* change. On the final binary the preview harness passes: two PNGs, each
+read once with its own size, and both pictures drawn in the gallery. The *"out of memory"* answer itself, and a gallery of
+more than 64 pictures beside the preview, have run on the host only.
+
+On the host:
+
+| | 0.11.4 | 0.12.0 |
+|---|---:|---:|
+| Linux under `CYRIUS_DCE=1` | 390,456 B | **296,248 B** |
+| agnos under `CYRIUS_DCE=1` | 663,408 B | **568,040 B** |
+| sorting 1,024 rows, the best of 7 alternating runs on a busy machine | 1.87 ms | **1.22 ms** |
+| process size after 80 decodes of a 1024x1024 picture | — | unchanged |
+
+cyrius 6.7.24 alone takes 0.11.4's source to 275,664 and 481,496 B. The new dependency tags put 20,528 and 69,728 B back,
+and this release's own code 56 and 16,816.
+
+### Changed
+
+- **The tree walk goes through `getdents`** on both targets, one batch per step, and `lseek` keeps its place in the folder
+  between them, so no descriptor stays open. The Linux and the agnos walk are one function now. `crab_krecs_widen` and the
+  `CRAB_KREC_*` constants are gone. ADR 0005 is amended.
+- **A copy that could not reach the rest of a folder does not start on it.** Without the kernel's position in a directory
+  the walk would have copied the first batch and called the folder done.
+- **A decode runs in one mapping of its own**, sized from the picture's header: five times its RGBA, the file, and 1 MB. It
+  is returned when the 64x64 picture has been made. A picture that wants more is *too large*, as one that its
+  header puts over the 1024x1024 limit already was. `CRAB_THUMB_TOTAL_MAX`, `crab_thumb_spent`, `crab_thumb_over_budget`,
+  `crab_thumb_may_claim` and the `CRAB_TH_SPENT` state are gone.
+- **A refusal by the system is a state of its own**, `CRAB_TH_NO_MEM`: the decode's mapping, or a buffer or a table on the
+  way to it. It says nothing about the picture and is not kept as its answer. The gallery takes pictures never tried first,
+  then the refused one that has waited longest. An idle tick draws a gallery frame only when a cell's answer changed.
+- **The free-space read has a buffer of the size its wrapper asks for.** Since 6.7.20 cyrius's `sys_statfs` clears two
+  fields past the 32 bytes agnos writes, up to byte 56, and crab handed it the 48-byte buffer of its `stat` calls. On 6.7.24
+  each volume's read would have put 8 zero bytes past the end of it. 0.11.4 is not affected: its cyrius, 6.7.18, writes only
+  the 32.
+- **cyrius 6.7.18 → 6.7.24, and every dependency on its newest tag**: sadish 0.12.2, rupa 0.2.2, rekha 1.3.1, kashi 1.5.0,
+  dhancha 0.13.0, setu 0.9.2, chitra 1.4.2, daimon 2.6.0. `freelist` and `sync` are declared: the first is crab's own need,
+  the second was being taken from the toolchain with neither `lib/` nor the lock covering it. 46 files, 9 commit pins.
+- **CI and the release download cyrius's installer to a file, with retries, and then run it.** Piped into `sh`, a failed
+  download was an empty script that succeeded. CI also compares `crab --version` with `VERSION`.
+- `src/render_test.cyr`, the fuzzer and the benchmark exit through `SYS_EXIT`; 60 is Linux's number for it.
+
+### Tests
+
+`tests/crab.tcyr` 2,637 / 0 and `tests/hardening.tcyr` 330 / 0 (2,536 and 251 at 0.11.4), render_test 55 / 0, fuzz 100,000
+rounds, and the 640x220 dump is `cmp`-identical to 0.11.4's. New: a 133-name folder walked in batches with each name seen
+once, folder copies and deletes beside a 62-byte sibling, Linux's directory records, the decode allocator, a decode that
+fails part way, a decode the system has no memory for (once with the kernel itself refusing, in a child whose address space
+is limited), a full-screen gallery beside the preview, a resize that cannot get its buffer, and the walk on a kernel that
+gives no position in a directory. That last one runs on Linux: the walk's seek is a function of its own, and the suite can
+make it refuse as an older agnos does.
+`tests/hardening.tcyr` removes its files from `build/` when it passes.
+
+⚠ The new code was broken in 26 ways, one at a time, and the suites run on each. 21 breaks failed a test and five did not:
+four in the walk without positions, one in the memory of a decode that fails. The tests for those two were written after
+that and have not been seen to fail. The *"out of memory"* handling is later than the 26 and was not broken that way: its
+first test failed on the code before it, and the others have not been seen to fail. The gallery's test beside the preview
+is later too, and failed on the code before its repair. The controls under QEMU are 0.11.4's binary, which fails both runs
+above, and an agnos kernel built without directory positions, on which the copy stops with no file written and the delete
+finishes.
+
+### Documents
+
+- **Ten filings are closed and moved to `docs/development/issues/archived/`**: two repaired here from agnos's long names
+  (one of them, `2026-11-08-agnos-readdir-cut-bit-and-directory-lseek.md`, had not been committed), the ZFS label, daimon's
+  file index, and six that dhancha, aethersafha and agnos had closed. One stays open: the five `/bin` entries deleted on
+  2026-09-03, whose cause is still not known.
+- **The roadmap's Assisted search is 0.13.0**, and M7 and M8 are re-read against daimon 2.6.0. ADR 0004 and 0005, the README's
+  status, the getting-started guide and the handoff are corrected where they had gone stale.
+
 ## [0.11.4] — 2026-11-08 — whole names: a long file name lists, opens and deletes as itself
 
 > Cut on operator direction; the commit, the tag and the push are the operator's.
 >
 > **Panes and single-entry actions.** A folder copy or delete still stops at a name over 62 bytes; that half needs agnos
-> (`docs/development/issues/2026-11-08-agnos-readdir-cuts-long-names.md`).
+> (`docs/development/issues/archived/2026-11-08-agnos-readdir-cuts-long-names.md`).
 
 ### What an operator sees
 
@@ -2143,9 +2257,9 @@ Both **in the repo that owns the fix**, with a copy in crab beside each — an i
 repository that lives only in this one is an issue nobody who could act on it will read.
 
 - **agnos** — `agnos/docs/development/issues/2026-09-13-no-proportional-face-on-the-target.md`
-  ([crab's copy](docs/development/issues/2026-09-13-no-proportional-face-on-the-target.md)).
+  ([crab's copy](docs/development/issues/archived/2026-09-13-no-proportional-face-on-the-target.md)).
 - **dhancha** — `dhancha/docs/development/issues/2026-09-13-scalable-text-allocates-per-call-outside-the-frame-arena.md`
-  ([crab's copy](docs/development/issues/2026-09-13-dhancha-scalable-text-allocates-per-call.md)).
+  ([crab's copy](docs/development/issues/archived/2026-09-13-dhancha-scalable-text-allocates-per-call.md)).
 
 ### Tests
 
@@ -2478,7 +2592,7 @@ and F10 were recorded nowhere. ⚠ `crab: key received` DOES move on Tab — by 
 the compositor forwards because `input_map` returns nothing for a release; only the press edge is
 gone, which is why the harness counts `crab: key press`. **Filed in aethersafha**
 (`docs/development/issues/2026-09-13-claimed-keys-never-reach-a-client.md`; crab's copy at
-[`docs/development/issues/2026-09-13-aethersafha-claims-esc-tab-f10.md`](docs/development/issues/2026-09-13-aethersafha-claims-esc-tab-f10.md))
+[`docs/development/issues/archived/2026-09-13-aethersafha-claims-esc-tab-f10.md`](docs/development/issues/archived/2026-09-13-aethersafha-claims-esc-tab-f10.md))
 with three shapes for the decision — a surface flag, modifiers on the wire, or rebinding — none of
 which is crab's to pick. The bindings stay: they are correct the day the key arrives.
 
@@ -2671,7 +2785,7 @@ STATE — the road is open now, not built.
 ⚠ The pointer harness's ARM 7 is a gate now, not an observation: bare F10 must open the bar, bare Esc
 must not quit, Ctrl+Q must. Every other harness that sent a bare chrome key sends the chord
 (`crab-resize-test` maximizes with `ctrl-f5`); `puka-terminal-test` expects its typed Tab to reach
-puka. `docs/development/issues/2026-09-13-aethersafha-claims-esc-tab-f10.md` records the resolution.
+puka. `docs/development/issues/archived/2026-09-13-aethersafha-claims-esc-tab-f10.md` records the resolution.
 
 ### Verified
 
@@ -2939,7 +3053,7 @@ failed on five stale dep tags and they were moved after reading each diff. **27 
 136 → 183.** ⭐ **Tagged `041ac85`, on the remote, CI and Release both green (2026-09-13)** — checked
 with `git ls-remote --tags` and the Actions API, not read from a clone. crab's copy of the issue
 records the resolution:
-[`docs/development/issues/2026-09-09-aethersafha-forwards-only-the-left-button.md`](docs/development/issues/2026-09-09-aethersafha-forwards-only-the-left-button.md).
+[`docs/development/issues/archived/2026-09-09-aethersafha-forwards-only-the-left-button.md`](docs/development/issues/archived/2026-09-09-aethersafha-forwards-only-the-left-button.md).
 
 ### Verified — the cut checks
 
@@ -3029,7 +3143,7 @@ from a contract until the day it changes.**
 ⭐ **Filed IN aethersafha** — `docs/development/issues/2026-09-09-forwards-only-the-left-button.md` —
 because an issue about another repository that lives only in crab is one nobody who could act on it
 will ever read. crab keeps a copy at
-[`docs/development/issues/2026-09-09-aethersafha-forwards-only-the-left-button.md`](docs/development/issues/2026-09-09-aethersafha-forwards-only-the-left-button.md).
+[`docs/development/issues/archived/2026-09-09-aethersafha-forwards-only-the-left-button.md`](docs/development/issues/archived/2026-09-09-aethersafha-forwards-only-the-left-button.md).
 
 ⭐⭐ **AND THE CAUSE IS A PIN SKEW, NOT A WALL.** cyrius changed `: stack` enums to return two values;
 `sigil` (pin **6.6.0**) was migrated, `agnostik` and `agnodrm` (both **6.5.35**) were not. The work is

@@ -1089,6 +1089,50 @@ fn main() {
     # green line here is not evidence the extent is obtainable.**
     assert(crab_surface_bytes(1024, 512) <= 2097152, "a 2 MB-backable extent is comfortably in range");
 
+    # ⛔ 0.12.0: A REPLACED BUFFER OUTLIVES THE CALL THAT REPLACED IT. The compositor reads the id it was
+    # last attached every frame, so closing it first shows it a slot that is gone — or another client's.
+    var rfs2 = dh_surface_new(20, 10);
+    var rfpx = alloc(3200);
+    var rfi = 0;
+    while (rfi < 3200) { store8(rfpx + rfi, 0x5A); rfi = rfi + 1; }
+    var rfa = setu_buf_create(800);
+    assert(rfa > 0, "a shared buffer for 20x10");
+    assert_eq(setu_buf_write(rfa, rfpx, 800), 0, "...holding a frame");
+    assert_eq(crab_surface_refit(rfs2, rfa, 800, 10, 20, 800), rfa, "the same byte count keeps the same buffer");
+    var rfb2 = crab_surface_refit(rfs2, rfa, 800, 20, 40, 3200);
+    assert(rfb2 > 0, "a new byte count gets a new buffer");
+    assert_neq(rfb2, rfa, "...which is another one");
+    store8(rfpx, 0);
+    assert_eq(setu_buf_read(rfa, rfpx, 800), 0, "⛔ the replaced buffer can still be read");
+    assert_eq(load8(rfpx), 0x5A, "...and still holds the frame on screen");
+    assert_eq(setu_buf_write(rfb2, rfpx, 3200), 0, "the new one holds the new extent");
+    assert_eq(dh_surface_width(rfs2), 20, "the surface has the new width");
+    assert_eq(dh_surface_height(rfs2), 40, "...and height");
+    setu_buf_close(rfa);
+    # A size that cannot be had leaves the window as it was.
+    assert(crab_surface_refit(rfs2, rfb2, 3200, 0, 40, 3200) < 0, "an extent the toolkit refuses is refused");
+    assert_eq(setu_buf_read(rfb2, rfpx, 3200), 0, "⛔ ...and the buffer on screen is not closed for it");
+    assert(crab_surface_refit(rfs2, rfb2, 3200, 0, 40, 1600) < 0, "...nor with a buffer made for it");
+    var rfn = setu_buf_create(16);
+    assert(rfn > 0, "fixture: the next id");
+    assert(setu_buf_read(rfn - 1, rfpx, 16) < 0, "⛔ ...and the buffer made for it was given back");
+    # Every name setu would try is taken, so no buffer can be made.
+    var rfnm = alloc(64);
+    rfi = 1;
+    while (rfi <= SETU_BUF_CREATE_TRIES) {
+        setu_buf_path(rfn + rfi, rfnm);
+        sys_close(sys_open(rfnm, O_WRONLY | O_CREAT | O_TRUNC, 0x180));
+        rfi = rfi + 1;
+    }
+    var rfr = crab_surface_refit(rfs2, rfb2, 3200, 10, 10, 400);
+    rfi = 1;
+    while (rfi <= SETU_BUF_CREATE_TRIES) { setu_buf_close(rfn + rfi); rfi = rfi + 1; }
+    assert(rfr < 0, "a buffer that cannot be made refuses the size");
+    assert_eq(dh_surface_width(rfs2), 20, "⛔ a refused size changes nothing");
+    assert_eq(setu_buf_read(rfb2, rfpx, 3200), 0, "...and the buffer in use is still there");
+    setu_buf_close(rfn);
+    setu_buf_close(rfb2);
+
     assert_eq(crab_resize_wanted(380, 220, 800, 600), 1, "a real new extent is adopted");
     # ⚠ THE NO-OP MATTERS AS MUCH AS THE ADOPT. A compositor may re-send CONFIGURE with the size we
     # already have; adopting it would close and re-create one of 16 system-wide `#86` slots, discard
@@ -2259,11 +2303,10 @@ fn main() {
     assert_eq(crab_fs_delete("build", "m4step", 1, sc1), CRAB_FS_OK, "cleanup: source dir");
     assert_eq(crab_fs_delete("build", "m4step2", 1, sc1), CRAB_FS_OK, "cleanup: dest dir");
 
-    # --- M4: the walk's enumeration shim, on a REAL directory --------------------------------------
-    # ⭐⭐ THIS IS WHY THE SHIM EXISTS. `crab_readdir_into` is agnos-only and yields 0 on the host, so
-    # a tree walk built on it would be another `#101`-shaped blind spot — in the most destructive code
-    # in the app. Linux's `getdents64` carries `d_off`, a seek cookie with exactly `#101`'s
-    # semantics, so the same state machine runs for real here.
+    # --- M4: the walk's directory read, on a REAL directory ----------------------------------------
+    # ⭐⭐ `crab_readdir_into` is agnos-only and yields 0 on the host, so a tree walk built on it would be
+    # a blind spot in the most destructive code in the app. `crab_walk_readdir` is one function over
+    # `getdents` and `lseek`, which both targets have, so the same state machine runs for real here.
     assert_eq(crab_fs_mkdir("build", "m4walk", sc1, fstat), CRAB_FS_OK, "a tree to walk");
     var wd = "build/m4walk";
     assert_eq(crab_fs_mkdir(wd, "sub", sc1, fstat), CRAB_FS_OK, "...with a subdirectory");
@@ -2274,7 +2317,7 @@ fn main() {
 
     var wbuf2 = alloc(CRAB_READDIR_BATCH * CRAB_REC_SZ);
     var wcur = alloc(8); store64(wcur, 0);
-    var wn = crab_walk_readdir(wd, crab_cstr_len(wd, CRAB_PATH_MAX), wbuf2, CRAB_READDIR_BATCH, wcur);
+    var wn = crab_walk_readdir(wd, crab_cstr_len(wd, CRAB_PATH_MAX), wbuf2, wcur);
     assert_eq(wn, 3, "three entries — and '.' and '..' are SKIPPED, never records");
     # ⛔ A walk that descended into '..' would leave the tree immediately.
     var wdirs = 0;
@@ -2286,23 +2329,21 @@ fn main() {
     assert_eq(wdirs, 1, "exactly one of the three is a DIRECTORY — the descend gate reads this byte");
     # ⚠ The cursor advanced and the next read exhausts.
     assert(load64(wcur) != 0, "the cursor moved");
-    var wn2 = crab_walk_readdir(wd, crab_cstr_len(wd, CRAB_PATH_MAX), wbuf2, CRAB_READDIR_BATCH, wcur);
+    var wn2 = crab_walk_readdir(wd, crab_cstr_len(wd, CRAB_PATH_MAX), wbuf2, wcur);
     assert_eq(wn2, 0, "a second read is exhausted");
     assert_eq(load64(wcur), 0 - 1, "...and the cursor is the -1 sentinel");
     # ⚠ Reading from an exhausted cursor is a no-op, not a restart from the top.
-    var wn3 = crab_walk_readdir(wd, crab_cstr_len(wd, CRAB_PATH_MAX), wbuf2, CRAB_READDIR_BATCH, wcur);
+    var wn3 = crab_walk_readdir(wd, crab_cstr_len(wd, CRAB_PATH_MAX), wbuf2, wcur);
     assert_eq(wn3, 0, "an exhausted cursor stays exhausted");
     # ⚠ A path that is not a directory is an error, not an empty listing.
     store64(wcur, 0);
-    assert(crab_walk_readdir("build/m4walk/nope", 16, wbuf2, CRAB_READDIR_BATCH, wcur) < 0,
+    assert(crab_walk_readdir("build/m4walk/nope", 16, wbuf2, wcur) < 0,
       "a missing directory is an ERROR, not an empty listing");
 
     # --- the delete walk must restart at cursor 0; the copy walk carries its own -------------------
     # ⛔⛔ `ext2_dir_remove` COALESCES a removed entry into its PREDECESSOR, so a parked cursor
-    # becomes INTERIOR to that record — and the kernel then parses a header out of the middle of a
-    # FILENAME. The alignment check passes and `ext2_dirent_valid` is satisfied by ordinary name
-    # bytes, so the failure is a FABRICATED name handed to `unlink`. If it matches a real sibling,
-    # the wrong file is deleted.
+    # becomes INTERIOR to that record. An agnos before 1.57.18 then parsed a header out of the middle of a
+    # FILENAME, a FABRICATED name handed to `unlink`; a later one moves the cursor on, past an entry.
     assert_eq(crab_walk_cursor_for(CRAB_OP_DTREE, 4096), 0, "a DELETE always re-reads from the top");
     assert_eq(crab_walk_cursor_for(CRAB_OP_DTREE, 0), 0, "...whatever was saved");
     assert_eq(crab_walk_cursor_for(CRAB_OP_CTREE, 4096), 4096, "a COPY carries its cursor — it does not mutate the source");
@@ -2340,9 +2381,7 @@ fn main() {
     assert_eq(crab_fs_delete("build", "m4walk", 1, sc1), CRAB_FS_OK, "cleanup");
 
     # --- M4: the RECURSIVE walk, driven by hand against real trees ---------------------------------
-    # ⭐⭐ These run for real because `crab_walk_readdir` has a host arm over `getdents64`. A tree
-    # walk built on the agnos-only `crab_readdir_into` would have been a blind spot in the most
-    # destructive code in the app.
+    # ⭐⭐ These run for real because `crab_walk_readdir` runs on both targets.
     assert_eq(crab_fs_mkdir("build", "m4tree", sc1, fstat), CRAB_FS_OK, "a tree to delete");
     assert_eq(crab_fs_mkdir("build/m4tree", "d1", sc1, fstat), CRAB_FS_OK, "...a level down");
     assert_eq(crab_fs_mkdir("build/m4tree/d1", "d2", sc1, fstat), CRAB_FS_OK, "...and another");
@@ -2957,6 +2996,8 @@ fn main() {
     t_sidebar_fold_0101();
     t_utf8_0103();
     t_thumbnails();
+    t_thumb_memory();
+    t_thumb_short();
     t_exif();
     t_gridview();
     t_gallery();
@@ -4093,15 +4134,327 @@ fn t_preview_dims(): i64 {
     return 0;
 }
 
-# M5 — thumbnails: the scaler, the two budgets, and the memo. Against REAL files in `build/`.
-#
-# ⛔⛔ THE BUDGETS ARE THE FEATURE, NOT A SAFETY RAIL BOLTED TO IT. Measured 2026-08-31: chitra makes
-# 30 `alloc()` call sites, `chitra_image_free` is a no-op, and cyrius's `alloc` is a bump allocator with
-# no `free()` — so a decode permanently costs ~2.2x the image's RGBA size and a second decode of the
-# same file costs it again. Without the memo and the two ceilings, arrowing through a photo
-# directory exhausts memory. These assertions pin all three.
+# VmSize in 4 KiB pages, from Linux itself: the outside answer to "did the mapping go back".
+fn t_vm_pages(): i64 {
+    var b[64];
+    var fd = sys_open("/proc/self/statm", O_RDONLY, 0);
+    if (fd < 0) { return 0 - 1; }
+    var got = sys_read(fd, &b, 63);
+    sys_close(fd);
+    var n = 0;
+    var i = 0;
+    while (i < got) {
+        var ch = load8(&b + i);
+        if ((ch < 48) || (ch > 57)) { return n; }
+        n = n * 10 + (ch - 48);
+        i = i + 1;
+    }
+    return n;
+}
+
+# A real `w` x `h` 24-bit BMP at build/<name>, every pixel BGR (10, 20, 200).
+fn t_write_bmp(name, w, h): i64 {
+    var row = (w * 3 + 3) & (0 - 4);
+    var len = 54 + row * h;
+    var b = alloc(len);
+    var i = 0;
+    while (i < len) { store8(b + i, 0); i = i + 1; }
+    store8(b, 66); store8(b + 1, 77);
+    store32(b + 2, len);
+    store32(b + 10, 54);
+    store32(b + 14, 40);
+    store32(b + 18, w);
+    store32(b + 22, h);
+    store8(b + 26, 1);
+    store8(b + 28, 24);
+    var y = 0;
+    while (y < h) {
+        var x = 0;
+        while (x < w) {
+            var o = b + 54 + y * row + x * 3;
+            store8(o, 10); store8(o + 1, 20); store8(o + 2, 200);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    var fd = sys_open(name, O_WRONLY | O_CREAT | O_TRUNC, 0x1A4);
+    if (fd < 0) { return fd; }
+    var off = 0;
+    while (off < len) {
+        var k = sys_write(fd, b + off, len - off);
+        if (k <= 0) { sys_close(fd); return 0 - 1; }
+        off = off + k;
+    }
+    sys_close(fd);
+    return len;
+}
+
+fn t_thumb_memory(): i64 {
+    test_group("crab — 0.12.0: a decode's memory goes back");
+    var scr = alloc(CRAB_PATH_MAX);
+    # ---- the allocator crab hands the decoder ---------------------------------------------------
+    var a = crab_dm_begin(100);
+    assert(a != 0, "there is an allocator to give");
+    assert_eq(crab_dm_held(), 0, "nothing is mapped until the decoder asks");
+    assert_eq(alloc_via(a, 0), 0, "no bytes, no block");
+    assert_eq(alloc_via(a, 0 - 8), 0, "...nor for a negative count");
+    assert_eq(crab_dm_held(), 0, "...and still nothing is mapped");
+    var p0 = alloc_via(a, 10);
+    assert(p0 != 0, "ten bytes");
+    assert_eq(crab_dm_held(), 100, "the first block maps the whole allowance");
+    var p1 = alloc_via(a, 60);
+    assert_eq(p1 - p0, 16, "the next starts past it, eight-aligned");
+    assert_eq(crab_dm_over, 0, "nothing has asked for more than the allowance");
+    assert_eq(alloc_via(a, 21), 0, "⛔ one byte past the allowance is refused");
+    assert_eq(crab_dm_over, 1, "...and the allocator remembers that something did");
+    var p2 = alloc_via(a, 20);
+    assert_eq(p2 - p0, 80, "...and the last bytes of it are given");
+    assert_eq(alloc_via(a, 1), 0, "then it is full");
+    assert_eq(crab_dm_realloc(0, p1, 60, 8), 0, "a block is never resized in place");
+    free_via(a, p1);
+    assert_eq(alloc_via(a, 1), 0, "⛔ a free returns nothing by itself");
+    crab_dm_end();
+    assert_eq(crab_dm_held(), 0, "the end gives it all back");
+    crab_dm_end();
+    assert_eq(crab_dm_held(), 0, "...once");
+    crab_dm_begin(100);
+    assert_eq(alloc_via(a, 100), crab_dm_blk, "a later decode starts at the front again");
+    crab_dm_begin(100);
+    assert_eq(crab_dm_held(), 0, "⛔ beginning again gives back what an earlier decode still held");
+    assert_eq(crab_dm_over, 0, "...and forgets that it asked for too much");
+    # With no memory to map, every block is refused, the second as well as the first.
+    fl_fail_after(0);
+    assert_eq(alloc_via(a, 8), 0, "⛔ no mapping, no block");
+    assert_eq(alloc_via(a, 8), 0, "⛔ ...and not an address counted from nothing");
+    fl_fail_after(0 - 1);
+    assert_eq(crab_dm_held(), 0, "...with nothing held");
+    assert_eq(crab_dm_over, 0, "⛔ ...and that is the system's refusal, not the picture asking for too much");
+    crab_dm_end();
+
+    # ---- how much a decode may have -------------------------------------------------------------
+    var h = alloc(128);
+    var hn = t_write_tiny_png(h);
+    assert_eq(crab_thumb_reserve(h, hn), 16 * 5 + hn + CRAB_THUMB_SLACK,
+      "2x2: five times its RGBA, its file, and the slack");
+    hn = t_write_huge_ihdr_png(h);
+    assert_eq(crab_thumb_reserve(h, hn), CRAB_THUMB_MAX_RGBA * 5 + hn + CRAB_THUMB_SLACK,
+      "⛔ 4096x4096 gets no more than the largest image allowed");
+    store8(h, 0);
+    assert_eq(crab_thumb_reserve(h, hn), CRAB_THUMB_MAX_RGBA * 5 + hn + CRAB_THUMB_SLACK,
+      "a header crab cannot read is sized as the largest");
+
+    # ---- which nothing a refusal is ---------------------------------------------------------------
+    assert_eq(crab_thumb_refusal(CHITRA_ERR_BUDGET, 0), CRAB_TH_TOO_BIG, "over the budget is 'too large'");
+    assert_eq(crab_thumb_refusal(CHITRA_ERR_OOM, 1), CRAB_TH_TOO_BIG,
+      "...and so is wanting more memory than crab gives");
+    assert_eq(crab_thumb_refusal(CHITRA_ERR_OOM, 0), CRAB_TH_NO_MEM,
+      "⛔ a system with no memory to give is neither");
+    assert_eq(crab_thumb_refusal(CHITRA_ERR_TRUNCATED, 0), CRAB_TH_BAD, "a damaged file is 'cannot decode'");
+    # The code really is what the decoder says when its allowance runs out.
+    hn = t_write_tiny_png(h);
+    var ep = alloc(8);
+    store64(ep, 0);
+    assert_eq(chitra_image_decode_budget_via(crab_dm_begin(64), h, hn, CRAB_THUMB_MAX_RGBA, ep), 0,
+      "64 bytes decode nothing");
+    assert_eq(chitra_err_code(load64(ep)), CHITRA_ERR_OOM, "...and chitra says out of memory");
+    assert_eq(crab_dm_over, 1, "...because the picture asked for more than it was allowed");
+    crab_dm_end();
+
+    # ---- against real pictures --------------------------------------------------------------------
+    # ⭐ The outside answer is Linux's own VmSize. ⚠ The first decode also makes buffers crab keeps.
+    var len = t_write_bmp("build/thumbmem.bmp", 1024, 1024);
+    assert_eq(len, 3145782, "fixture: a 1024x1024 24-bit BMP");
+    crab_thumb_forget();
+    assert_eq(crab_thumb_step("build", "thumbmem.bmp", scr), CRAB_TH_OK, "it decodes");
+    var px = crab_thumb_pixels();
+    assert_eq(load8(px + 2016), 10, "...to its own colour: blue");
+    assert_eq(load8(px + 2017), 20, "...green");
+    assert_eq(load8(px + 2018), 200, "...red");
+    assert_eq(crab_dm_held(), 0, "⛔ and nothing is held after it");
+    var vm0 = t_vm_pages();
+    var heap0 = alloc_used();
+    assert(vm0 > 0, "fixture: /proc/self/statm");
+    # ⛔ TEN TIMES THE 32 MB A SESSION USED TO BE ALLOWED, in pictures that each used to keep 4 MB or more.
+    var i = 0;
+    var ok = 0;
+    while (i < 80) {
+        crab_thumb_forget();
+        if (crab_thumb_step("build", "thumbmem.bmp", scr) == CRAB_TH_OK) { ok = ok + 1; }
+        i = i + 1;
+    }
+    assert_eq(ok, 80, "⭐ eighty more decode: 320 MB of RGBA");
+    assert_eq(alloc_used(), heap0, "⛔ the heap did not move");
+    assert_eq(t_vm_pages(), vm0, "⛔ and neither did the address space");
+    assert_eq(crab_dm_held(), 0, "nothing is held");
+    # A cut BMP is refused from its header, before the decoder asks for memory.
+    var tfd = sys_open("build/thumbmem.bmp", O_WRONLY, 0);
+    sys_ftruncate(tfd, 1048576);
+    sys_close(tfd);
+    crab_thumb_forget();
+    assert_eq(crab_thumb_step("build", "thumbmem.bmp", scr), CRAB_TH_BAD, "a cut file cannot be decoded");
+    assert_eq(crab_dm_held(), 0, "...and holds nothing");
+    assert_eq(t_vm_pages(), vm0, "...and mapped nothing that stayed");
+    sys_unlink("build/thumbmem.bmp");
+    # ⛔ A decode that fails part way has asked for it, and gives it back too: a PNG with one row too few. The
+    # first call asks chitra directly, without crab's `crab_dm_end` behind it, to show that memory is held.
+    hn = t_write_short_png(h);
+    var want = crab_thumb_reserve(h, hn);
+    store64(ep, 0);
+    assert_eq(chitra_image_decode_budget_via(crab_dm_begin(want), h, hn, CRAB_THUMB_MAX_RGBA, ep), 0,
+      "a PNG with a row missing cannot be decoded");
+    assert_eq(crab_dm_held(), want, "fixture: ...and fails with its memory in hand");
+    crab_dm_end();
+    var sfd = sys_open("build/thumbshort.png", O_WRONLY | O_CREAT | O_TRUNC, 0x1A4);
+    sys_write(sfd, h, hn);
+    sys_close(sfd);
+    crab_thumb_forget();
+    assert_eq(crab_thumb_step("build", "thumbshort.png", scr), CRAB_TH_BAD, "crab says it cannot decode it");
+    assert_eq(crab_dm_held(), 0, "⛔ ...and holds nothing after it");
+    sys_unlink("build/thumbshort.png");
+    return 0;
+}
+
+# Everything below runs in a CHILD with its address space limited to what it has, so the kernel itself
+# refuses the next mapping, and with the heap used up behind it. -> 0, or one bit per answer that was wrong.
+fn t_thumb_no_memory(scr): i64 {
+    var lim[16];
+    if (sys_getrlimit(9, &lim) != 0) { return 128; }        # RLIMIT_AS
+    var unlimited = load64(&lim);
+    store64(&lim, t_vm_pages() * 4096 + 65536);
+    if (syscall(302, 0, 9, &lim, 0) != 0) { return 128; }   # prlimit64
+    var n = 1048576;
+    while (n >= 8) {
+        while (alloc(n) != 0) { }
+        n = n / 2;
+    }
+    if (alloc(8) != 0) { return 64; }                       # ⛔ or the buffers below are made after all
+    var bad = 0;
+    # The mapping. The decoder's error record is an allocation too; with none to give chitra keeps it in static
+    # storage, so there is one to read.
+    crab_thumb_forget();
+    if (crab_thumb_step("build", "thumbnomem.bmp", scr) != CRAB_TH_NO_MEM) { bad = bad | 1; }
+    # Each buffer crab makes on first use, as if this were its first picture.
+    var keep = crab_th_file;
+    crab_thumb_forget();
+    crab_th_file = 0;
+    if (crab_thumb_step("build", "thumbnomem.bmp", scr) != CRAB_TH_NO_MEM) { bad = bad | 2; }
+    crab_th_file = keep;
+    keep = crab_th_err;
+    crab_thumb_forget();
+    crab_th_err = 0;
+    if (crab_thumb_step("build", "thumbnomem.bmp", scr) != CRAB_TH_NO_MEM) { bad = bad | 4; }
+    crab_th_err = keep;
+    keep = crab_dm_al;
+    crab_thumb_forget();
+    crab_dm_al = 0;
+    if (crab_thumb_step("build", "thumbnomem.bmp", scr) != CRAB_TH_NO_MEM) { bad = bad | 8; }
+    crab_dm_al = keep;
+    # ⛔ And the cache: with nowhere to keep an answer the file is not read, and there is no answer.
+    keep = crab_tc;
+    crab_tc = 0;
+    if (crab_thumb_step("build", "thumbnomem.bmp", scr) != CRAB_TH_NONE) { bad = bad | 16; }
+    crab_tc = keep;
+    # The memory is back: the same picture, once a retry is due.
+    store64(&lim, unlimited);
+    syscall(302, 0, 9, &lim, 0);
+    crab_th_short_at = clock_now_ms() - CRAB_THUMB_RETRY_MS - 1;
+    if (crab_thumb_step("build", "thumbnomem.bmp", scr) != CRAB_TH_OK) { bad = bad | 32; }
+    return bad;
+}
+
+# ⛔ THE SYSTEM HAVING NO MEMORY SAYS NOTHING ABOUT THE FILE, AND DOES NOT LAST. A small picture was called
+# "too large to preview", and that answer stayed until the folder was listed again.
+fn t_thumb_short(): i64 {
+    test_group("crab — 0.12.0: a system with no memory to give is not the picture's fault");
+    var scr = alloc(CRAB_PATH_MAX);
+    assert_eq(t_write_bmp("build/thumbnomem.bmp", 300, 200), 180054, "fixture: a 300x200 24-bit BMP");
+    assert_eq(t_write_bmp("build/thumbnomem2.bmp", 40, 30), 3654, "fixture: a 40x30 one");
+    crab_thumb_forget();
+    var t0 = clock_now_ms();
+    crab_th_short_at = t0 - 1000000;
+    fl_fail_after(0);
+    assert_eq(crab_thumb_step("build", "thumbnomem.bmp", scr), CRAB_TH_NO_MEM,
+      "⛔ refused by the system, not 'too large'");
+    assert_eq(crab_dm_held(), 0, "...with nothing held");
+    var slot = crab_thumb_slot_for("build", "thumbnomem.bmp", scr);
+    assert_eq(crab_tc_state(slot), CRAB_TH_NO_MEM, "...and the slot says so");
+    assert(crab_th_short_at >= t0, "...and when");
+    # ⛔ NOT ON EVERY FRAME. ⚠ A time ahead of the clock, so a slow machine cannot make the retry due here.
+    fl_fail_after(0 - 1);
+    crab_th_short_at = clock_now_ms() + 1000000;
+    assert_eq(crab_thumb_retry_due(), 0, "no retry is due yet");
+    assert_eq(crab_thumb_step("build", "thumbnomem.bmp", scr), CRAB_TH_NO_MEM,
+      "⛔ the memory is back, and it is not tried");
+    crab_th_short_at = clock_now_ms() - CRAB_THUMB_RETRY_MS - 1;
+    assert_eq(crab_thumb_retry_due(), 1, "the wait is over");
+    # A retry that is refused again starts the wait again.
+    fl_fail_after(0);
+    t0 = clock_now_ms();
+    assert_eq(crab_thumb_step("build", "thumbnomem.bmp", scr), CRAB_TH_NO_MEM, "tried again, refused again");
+    fl_fail_after(0 - 1);
+    assert(crab_th_short_at >= t0, "...and the wait starts again");
+    crab_th_short_at = clock_now_ms() - CRAB_THUMB_RETRY_MS - 1;
+    assert_eq(crab_thumb_step("build", "thumbnomem.bmp", scr), CRAB_TH_OK,
+      "⭐ with memory it decodes, with no relist");
+    assert_eq(crab_thumb_slot_for("build", "thumbnomem.bmp", scr), slot, "...in the slot it already had");
+    assert_eq(load8(crab_tc_pixels(slot) + (32 * CRAB_THUMB_W + 32) * 4 + 2), 200, "...to its own red");
+    # "Too large" is about the file, and no wait makes it due.
+    crab_th_finish(CRAB_TH_TOO_BIG);
+    crab_th_short_at = clock_now_ms() - CRAB_THUMB_RETRY_MS - 1;
+    assert_eq(crab_thumb_step("build", "thumbnomem.bmp", scr), CRAB_TH_TOO_BIG, "'too large' is not asked again");
+
+    # ---- the gallery's order ----------------------------------------------------------------------
+    var gb = alloc(6 * CRAB_REC_SZ);
+    t_entry(gb, 0, "thumbnomem.bmp", 0);
+    t_entry(gb, 1, "notes.txt", 0);
+    t_entry(gb, 2, "folder.bmp", 1);
+    t_entry(gb, 3, "link.bmp", CRAB_KIND_LINK);
+    t_entry(gb, 4, "thumbnomem2.bmp", 0);
+    crab_thumb_forget();
+    assert_eq(crab_gal_next("build", 0, 0, 4, scr), 0 - 1, "no listing, nothing to decode");
+    assert_eq(crab_gal_next("build", gb, 0, 4, scr), 0, "the first picture");
+    assert_eq(crab_gal_next("build", gb, 1, 4, scr), 4, "not a text file, a folder or a link");
+    assert_eq(crab_gal_next("build", gb, 1, 3, scr), 0 - 1, "...and never past the range");
+    fl_fail_after(0);
+    crab_thumb_step("build", gb, scr);
+    crab_th_short_at = clock_now_ms() - CRAB_THUMB_RETRY_MS - 1;
+    assert_eq(crab_gal_next("build", gb, 0, 4, scr), 4, "⛔ one never tried goes before a due retry");
+    crab_thumb_step("build", gb + 4 * CRAB_REC_SZ, scr);
+    crab_th_short_at = clock_now_ms() + 1000000;
+    assert_eq(crab_gal_next("build", gb, 0, 4, scr), 0 - 1, "both refused: ⛔ nothing until a retry is due");
+    var s0 = crab_thumb_slot_for("build", gb, scr);
+    var s4 = crab_thumb_slot_for("build", gb + 4 * CRAB_REC_SZ, scr);
+    assert_neq(s0, s4, "fixture: two slots");
+    store64(crab_tc_base() + s0 * CRAB_TC_SLOT + CRAB_TC_AT, 5);
+    store64(crab_tc_base() + s4 * CRAB_TC_SLOT + CRAB_TC_AT, 7);
+    crab_th_short_at = clock_now_ms() - CRAB_THUMB_RETRY_MS - 1;
+    assert_eq(crab_gal_next("build", gb, 0, 4, scr), 0, "then the one that waited longest");
+    crab_thumb_step("build", gb, scr);
+    fl_fail_after(0 - 1);
+    crab_th_short_at = clock_now_ms() - CRAB_THUMB_RETRY_MS - 1;
+    assert_eq(crab_gal_next("build", gb, 0, 4, scr), 4, "⛔ and after its refusal the other, not the first again");
+    assert_eq(crab_thumb_step("build", gb + 4 * CRAB_REC_SZ, scr), CRAB_TH_OK, "which decodes");
+    assert_eq(crab_gal_next("build", gb, 0, 4, scr), 0, "...and then the first is due");
+    assert_eq(crab_thumb_step("build", gb, scr), CRAB_TH_OK, "...and decodes too");
+    assert_eq(crab_gal_next("build", gb, 0, 4, scr), 0 - 1, "all answered: nothing to do");
+
+    # ---- against a kernel that refuses ------------------------------------------------------------
+    var pid = sys_fork();
+    if (pid == 0) { syscall(SYS_EXIT, t_thumb_no_memory(scr)); }
+    assert(pid > 0, "fixture: a child of its own");
+    var ws[8];
+    store64(&ws, 0 - 1);
+    sys_waitpid(pid, &ws, 0);
+    assert_eq(load32(&ws), 0, "⛔ no mapping, no buffer, no cache: 'out of memory' each time, and never a crash");
+    crab_thumb_forget();
+    sys_unlink("build/thumbnomem.bmp");
+    sys_unlink("build/thumbnomem2.bmp");
+    return 0;
+}
+
+# M5 — thumbnails: the scaler, the per-image budget, and the memo. Against REAL files in `build/`.
 fn t_thumbnails(): i64 {
-    test_group("crab — M5: thumbnails, and the two budgets that make them affordable");
+    test_group("crab — M5: thumbnails, the per-image budget and the memo");
     var scr = alloc(CRAB_PATH_MAX);
     var dir = "build";
 
@@ -4159,31 +4512,29 @@ fn t_thumbnails(): i64 {
     sys_close(fd);
 
     crab_thumb_forget();
-    var spent0 = crab_thumb_spent();
     assert_eq(crab_thumb_step(dir, "thumbtest.png", scr), CRAB_TH_OK,
       "a real PNG on disk decodes to a thumbnail");
-    # ⛔ THE SPEND IS REAL AND IS COUNTED. If this were 0 the session ceiling would never bind and
-    # the whole budget would be decoration.
-    assert(crab_thumb_spent() > spent0, "...and the permanent cost was accounted");
-    # ⚠ THE MEMO: a second call for the same path must NOT decode again. On an allocator with no
-    # free() a re-decode is not merely slow, it is another permanent charge — so this assertion is
-    # about memory, not speed.
-    var spent1 = crab_thumb_spent();
-    assert_eq(crab_thumb_step(dir, "thumbtest.png", scr), CRAB_TH_OK, "the memo answers again");
-    assert_eq(crab_thumb_spent(), spent1, "...and spent NOTHING the second time");
+    # ⚠ THE MEMO: a second call for the same path must NOT decode again. The file is gone by then, so
+    # only a remembered answer can say OK.
+    crab_fs_delete(dir, "thumbtest.png", 0, scr);
+    assert_eq(crab_thumb_step(dir, "thumbtest.png", scr), CRAB_TH_OK, "the memo answers again, without the file");
+    crab_thumb_forget();
+    assert_eq(crab_thumb_step(dir, "thumbtest.png", scr), CRAB_TH_BAD, "...and once forgotten it cannot");
 
-    # ⚠ A NON-IMAGE IS NEVER OPENED, let alone decoded.
-    var spent2 = crab_thumb_spent();
+    # ⚠ A NON-IMAGE IS NEVER OPENED, let alone decoded: a PNG under a .txt name stays unread.
+    crab_fs_path(scr, dir, "thumbtest.txt");
+    var fdt = crab_fs_open_w(scr, crab_cstr_len(scr, CRAB_PATH_MAX));
+    sys_write(fdt, png, pn);
+    sys_close(fdt);
     assert_eq(crab_thumb_step(dir, "thumbtest.txt", scr), CRAB_TH_NONE, "a .txt is not a thumbnail");
-    assert_eq(crab_thumb_spent(), spent2, "...and cost nothing");
+    crab_fs_delete(dir, "thumbtest.txt", 0, scr);
     assert_eq(crab_thumb_step(0, "a.png", scr), CRAB_TH_NONE, "a null directory is refused");
     assert_eq(crab_thumb_step(dir, 0, scr), CRAB_TH_NONE, "a null name is refused");
     assert_eq(crab_thumb_step(dir, "a.png", 0), CRAB_TH_NONE, "a null path scratch is refused");
 
-    # ⛔⛔ THE PER-IMAGE BUDGET, AND THE ASYMMETRY THAT JUSTIFIES IT. A PNG whose DECLARED size
-    # exceeds `CRAB_THUMB_MAX_RGBA` is refused by `chitra_image_decode_budget` from the header alone
-    # — measured at **16 bytes**, against up to 26.6 MB for the same file through the unbudgeted
-    # entry point. That is why crab never calls bare `chitra_image_decode`.
+    # ⛔⛔ THE PER-IMAGE BUDGET. A PNG whose DECLARED size exceeds `CRAB_THUMB_MAX_RGBA` is refused by
+    # `chitra_image_decode_budget_via` from the header alone, for the 16 bytes of its error record. That
+    # is why crab never calls bare `chitra_image_decode`.
     var big = alloc(128);
     var bn = t_write_huge_ihdr_png(big);
     crab_fs_delete(dir, "thumbhuge.png", 0, scr);
@@ -4193,62 +4544,27 @@ fn t_thumbnails(): i64 {
     sys_write(fd2, big, bn);
     sys_close(fd2);
     crab_thumb_forget();
-    var spent3 = crab_thumb_spent();
+    var heap3 = alloc_used();
     assert_eq(crab_thumb_step(dir, "thumbhuge.png", scr), CRAB_TH_TOO_BIG,
       "a 4096x4096 PNG is refused by the per-image budget");
     # ⚠ A GENEROUS BOUND, not an exact one — the err record and alignment are not this test's
     # business. But it is four orders of magnitude below an unbudgeted decode of the same file.
-    assert(crab_thumb_spent() - spent3 < 4096,
-      "...from the HEADER ALONE, without allocating the image");
+    assert(alloc_used() - heap3 < 4096, "...from the HEADER ALONE, without allocating the image");
+    assert_eq(crab_dm_held(), 0, "...and nothing is held");
     # ⚠ AND THE REFUSAL IS REMEMBERED. Re-deciding it on every idle tick would be a spin.
-    var spent4 = crab_thumb_spent();
-    assert_eq(crab_thumb_step(dir, "thumbhuge.png", scr), CRAB_TH_TOO_BIG, "the refusal is cached");
-    assert_eq(crab_thumb_spent(), spent4, "...and costs nothing to repeat");
+    crab_fs_delete(dir, "thumbhuge.png", 0, scr);
+    assert_eq(crab_thumb_step(dir, "thumbhuge.png", scr), CRAB_TH_TOO_BIG, "the refusal is cached: the file is gone");
 
     # ⛔ THE STATE IS NOT A BOOLEAN, and the preview says which nothing it is showing.
     assert(t_streq(crab_thumb_note(CRAB_TH_TOO_BIG), "too large to preview") == 1,
-      "'too large' is a permanent property of the FILE");
-    assert(t_streq(crab_thumb_note(CRAB_TH_SPENT), "preview budget spent") == 1,
-      "'budget spent' is a property of the SESSION, and explains the next blank too");
+      "one says 'too large to preview'");
     assert(t_streq(crab_thumb_note(CRAB_TH_BAD), "cannot decode") == 1,
-      "'cannot decode' is a property of this BUILD");
+      "...and the other 'cannot decode'");
+    assert(t_streq(crab_thumb_note(CRAB_TH_NO_MEM), "out of memory") == 1,
+      "...and 'out of memory' is neither: it is not about the file");
+    assert(crab_cstr_len(crab_thumb_note(CRAB_TH_NO_MEM), 64) <= crab_col_chars(crab_pv_w()),
+      "...and fits the preview column");
     assert(t_streq(crab_thumb_note(CRAB_TH_OK), "") == 1, "a decoded thumbnail needs no note");
-
-    # ⛔⛔ THE SESSION CEILING, PINNED AS A PREDICATE. Every decode is PERMANENT — ~2.2x the RGBA
-    # size, never reclaimed — so a per-image budget alone does not compose: it says nothing about a
-    # hundred images. This is the guard that stops crab from browsing itself out of memory.
-    # ⛔ `>=`, NOT `>`. At exactly the ceiling the budget IS spent; a decode allowed at the boundary
-    # is one whose entire cost lands past it. That off-by-one is the half that goes wrong quietly,
-    # and it is what these three assertions exist for.
-    assert_eq(crab_thumb_over_budget(0), 0, "a fresh session may decode");
-    assert_eq(crab_thumb_over_budget(CRAB_THUMB_TOTAL_MAX - 1), 0, "one byte under the ceiling still may");
-    assert_eq(crab_thumb_over_budget(CRAB_THUMB_TOTAL_MAX), 1, "AT the ceiling the budget is spent");
-    assert_eq(crab_thumb_over_budget(CRAB_THUMB_TOTAL_MAX + 1), 1, "...and past it, certainly");
-
-    # --- 0.8.2: A SPENT BUDGET MUST NOT EVICT WORKING THUMBNAILS -----------------------------------
-    # ⛔⛆ `crab_thumb_step` claimed a cache slot and only THEN asked whether it was allowed to decode.
-    # Slots are evicted round-robin, so once the session ceiling was crossed every image scrolled
-    # past destroyed a working thumbnail to store a refusal in its place. The cache emptied itself
-    # fastest at the exact moment its contents had become irreplaceable — past the ceiling no further
-    # decode can ever run to rebuild them. ⇒ A refusal that costs a good entry is more expensive than
-    # the decode it was declining to do.
-    # ⚠ The SITUATION needs 32 MB of real spend to reach, so it is not testable — but the DECISION
-    # is, which is the same answer this file gives for `crab_thumb_over_budget` itself.
-    assert_eq(crab_thumb_may_claim(0), 1, "a fresh session may claim a cache slot");
-    assert_eq(crab_thumb_may_claim(CRAB_THUMB_TOTAL_MAX - 1), 1, "one byte under the ceiling still may");
-    assert_eq(crab_thumb_may_claim(CRAB_THUMB_TOTAL_MAX), 0,
-      "⛔ AT the ceiling NO slot may be claimed — a refusal must not evict a working thumbnail");
-    assert_eq(crab_thumb_may_claim(CRAB_THUMB_TOTAL_MAX + 1), 0, "...and past it, certainly");
-    # ⛔ The two predicates answer OPPOSITE questions and must stay opposite. A build where both say
-    # "yes" past the ceiling is the bug this block exists to stop coming back.
-    assert_neq(crab_thumb_may_claim(CRAB_THUMB_TOTAL_MAX), crab_thumb_over_budget(CRAB_THUMB_TOTAL_MAX),
-      "claiming and decoding disagree exactly where they should");
-    assert_neq(crab_thumb_may_claim(0), crab_thumb_over_budget(0), "...and below the ceiling too");
-    # ⚠ WHAT THIS DOES **NOT** PROVE, said plainly rather than left to be assumed: that
-    # `crab_thumb_step` still consults the predicate. Proving that needs a test which really spends
-    # 32 MB, and a suite that allocated 32 MB per run to check a guard would cost more than the guard
-    # saves. The arithmetic is pinned here; the wiring is held by review and by the ⛔ at the call
-    # site. This is the same irreducible shape as the idle-tick wiring and the agnos event loop.
 
     # ⚠ THE THREE SCRATCH BUFFERS ARE ALLOCATED ONCE FOR THE PROCESS — the file buffer is 4 MB, so
     # a per-call allocation would be a 4 MB leak per selection on an allocator with no `free()`.
@@ -4260,8 +4576,6 @@ fn t_thumbnails(): i64 {
     assert(crab_thumb_err_buf() != 0, "the decoder's error cell is created");
     assert_eq(crab_thumb_err_buf(), crab_thumb_err_buf(), "...and is a singleton too");
 
-    crab_fs_delete(dir, "thumbtest.png", 0, scr);
-    crab_fs_delete(dir, "thumbhuge.png", 0, scr);
     return 0;
 }
 
@@ -4278,10 +4592,19 @@ fn t_write_tiny_png(b): i64 {
     return 73;
 }
 
+# The tiny PNG with an IHDR that claims a third row, under a CRC that is right for it. The IDAT still holds
+# two, so the decoder gets as far as its pixels before it can tell.
+fn t_write_short_png(b): i64 {
+    var n = t_write_tiny_png(b);
+    store8(b + 23, 3);
+    store8(b + 29, 54); store8(b + 30, 136); store8(b + 31, 73); store8(b + 32, 214);
+    return n;
+}
+
 # A PNG whose IHDR declares **4096x4096** — 67 MB of RGBA, sixteen times `CRAB_THUMB_MAX_RGBA`.
-# ⛔ ITS IDAT IS EIGHT BYTES AND IS NEVER READ. `chitra_image_decode_budget` compares the DECLARED
-# dimensions against the budget and refuses from the header alone, before allocating anything — which
-# is the entire reason crab uses that entry point instead of `chitra_image_decode`.
+# ⛔ ITS IDAT IS EIGHT BYTES AND IS NEVER READ. `chitra_image_decode_budget_via` compares the DECLARED
+# dimensions against the budget and refuses from the header alone, before it decodes anything — which
+# is why crab never calls bare `chitra_image_decode`.
 fn t_write_huge_ihdr_png(b): i64 {
     store8(b + 0, 137); store8(b + 1, 80); store8(b + 2, 78); store8(b + 3, 71); store8(b + 4, 13); store8(b + 5, 10); store8(b + 6, 26); store8(b + 7, 10); store8(b + 8, 0); store8(b + 9, 0); store8(b + 10, 0); store8(b + 11, 13);
     store8(b + 12, 73); store8(b + 13, 72); store8(b + 14, 68); store8(b + 15, 82); store8(b + 16, 0); store8(b + 17, 0); store8(b + 18, 16); store8(b + 19, 0); store8(b + 20, 0); store8(b + 21, 0); store8(b + 22, 16); store8(b + 23, 0);
@@ -5316,8 +5639,8 @@ fn t_gridview(): i64 {
 
 # M5 — the GALLERY view and the thumbnail cache behind it.
 #
-# ⛔ THE CACHE IS WHAT MAKES A GALLERY AFFORDABLE. A decode costs ~2.2x an image's RGBA size and that
-# memory never comes back, so the 16 KB result is cheap and re-deriving it is not. Caching results
+# ⛔ THE CACHE IS WHAT MAKES A GALLERY AFFORDABLE. The 16 KB result is cheap and re-deriving it is not: a
+# decode takes up to 120 ms and five times the image's RGBA size while it runs. Caching results
 # means a gallery scrolled back over costs nothing; caching refusals means a file crab declined is
 # never re-opened on the next idle tick.
 fn t_gallery(): i64 {
@@ -5510,36 +5833,31 @@ fn t_gallery(): i64 {
     assert_eq(crab_sb_shown_row(0, 3, 0 - 1), 0 - 1, "unfocused and nowhere known paints nothing");
 
     # --- 0.8.2: A GALLERY CELL SAYS WHY THERE IS NO PICTURE ----------------------------------------
-    # ⛔⛆ The "four differently-named nothings" rule was honoured in the PREVIEW and nowhere else. A
-    # gallery cell whose decode had been refused drew an empty band and said nothing, so "too large",
-    # "budget spent", "cannot decode" and "not decoded yet" were one identical blank — in the view
-    # that shows dozens at once, which is exactly where telling them apart matters most.
+    # ⛔⛆ The "differently-named nothings" rule was honoured in the PREVIEW and nowhere else. A gallery
+    # cell whose decode had been refused drew an empty band and said nothing, so "too large", "cannot
+    # decode" and "not decoded yet" were one identical blank — in the view that shows dozens at once,
+    # which is exactly where telling them apart matters most.
     assert(t_streq(crab_thumb_note_cell(CRAB_TH_TOO_BIG), "too large"), "a cell says 'too large'");
-    assert(t_streq(crab_thumb_note_cell(CRAB_TH_SPENT), "budget"), "...'budget' when the session is spent");
     assert(t_streq(crab_thumb_note_cell(CRAB_TH_BAD), "no decode"), "...and 'no decode' on a decoder error");
     # ⛔ THE TWO SILENT STATES ARE THE LOAD-BEARING HALF. `NONE` means the idle tick has not reached
     # this cell YET — it is not a refusal, and labelling it would report a failure that never
     # happened. `OK` has a picture and needs no words at all.
     assert(t_streq(crab_thumb_note_cell(CRAB_TH_NONE), ""), "⛔ 'not decoded YET' is silent, not a refusal");
     assert(t_streq(crab_thumb_note_cell(CRAB_TH_OK), ""), "...and a cell with a picture says nothing");
-    # ⛔ THE THREE REFUSALS MUST BE DISTINGUISHABLE FROM EACH OTHER — three identical strings would
-    # pass every assertion above and still be the blank this fixes, wearing words.
-    assert(t_streq(crab_thumb_note_cell(CRAB_TH_TOO_BIG), crab_thumb_note_cell(CRAB_TH_SPENT)) == 0,
-      "'too large' and 'budget' are different nothings");
-    assert(t_streq(crab_thumb_note_cell(CRAB_TH_SPENT), crab_thumb_note_cell(CRAB_TH_BAD)) == 0,
-      "...as are 'budget' and 'no decode'");
+    # ⛔ THE TWO REFUSALS MUST BE DISTINGUISHABLE FROM EACH OTHER.
     assert(t_streq(crab_thumb_note_cell(CRAB_TH_TOO_BIG), crab_thumb_note_cell(CRAB_TH_BAD)) == 0,
-      "...and 'too large' and 'no decode'");
+      "'too large' and 'no decode' are different nothings");
     # ⚠ EVERY NOTE MUST FIT A CELL WHOLE. A clipped "too large to prev" reads as a rendering fault,
     # so these are chosen to fit rather than truncated — asserted against the cell's real width.
     assert(crab_cstr_len(crab_thumb_note_cell(CRAB_TH_TOO_BIG), 64) <= crab_col_chars(crab_gal_cell_w()),
       "'too large' fits a cell whole");
-    assert(crab_cstr_len(crab_thumb_note_cell(CRAB_TH_SPENT), 64) <= crab_col_chars(crab_gal_cell_w()),
-      "...'budget' fits");
     assert(crab_cstr_len(crab_thumb_note_cell(CRAB_TH_BAD), 64) <= crab_col_chars(crab_gal_cell_w()),
       "...and 'no decode' fits");
-    # ⚠ The preview's own sentences are UNCHANGED — the cell is a second phrasing of the same four
-    # states, not a replacement for the first.
+    assert(t_streq(crab_thumb_note_cell(CRAB_TH_NO_MEM), "no memory"), "'no memory' when the system had none");
+    assert(crab_cstr_len(crab_thumb_note_cell(CRAB_TH_NO_MEM), 64) <= crab_col_chars(crab_gal_cell_w()),
+      "...and it fits too");
+    # ⚠ The preview's own sentences are UNCHANGED — the cell is a second phrasing of the same states,
+    # not a replacement for the first.
     assert(t_streq(crab_thumb_note(CRAB_TH_TOO_BIG), "too large to preview"), "the preview still says it in full");
     assert(t_streq(crab_thumb_note(CRAB_TH_NONE), ""), "...and is still silent where it should be");
 
@@ -5701,9 +6019,9 @@ fn t_gallery(): i64 {
     assert_eq(crab_tc_state(hs), CRAB_TH_BAD, "...and writes it into the CURRENT slot");
     assert_eq(crab_thumb_state(), CRAB_TH_BAD, "...and into the module state the preview reads");
     crab_th_finish(CRAB_TH_TOO_BIG);
-    var spent0 = crab_thumb_spent();
+    var heap0 = alloc_used();
     assert_eq(crab_thumb_step(dir, "galhuge.png", scr), CRAB_TH_TOO_BIG, "the refusal answers from cache");
-    assert_eq(crab_thumb_spent(), spent0, "...and spends nothing");
+    assert_eq(alloc_used(), heap0, "...and allocates nothing");
 
     # ---- the view --------------------------------------------------------------------------------
     var gbuf = alloc(16 * CRAB_REC_SZ);
@@ -5762,6 +6080,13 @@ fn t_gallery(): i64 {
     # rule, finally honoured in the view that shows dozens of them at once.
     assert(t_streq(dh_widget_text(dh_widget_first_child(cell2)), "too large"),
       "⛔ ...and NAMES the refusal instead of drawing an anonymous blank");
+    # The same cell when it was the system that refused, which is not the file's doing.
+    crab_thumb_step(dir, "galhuge.png", scr);
+    crab_th_finish(CRAB_TH_NO_MEM);
+    assert(crab_render(gsurf, 0, rs) != 0, "the gallery renders again");
+    var cell2m = dh_widget_first_child(dh_grid_cell_at(crab_pane_widget(0), 2));
+    assert_neq(dh_widget_kind(cell2m), CANVAS, "a picture there was no memory for draws no canvas either");
+    assert(t_streq(dh_widget_text(cell2m), "no memory"), "...and says 'no memory'");
     # ⛔ THE CELL SIZE IS DERIVED: the picture plus one list row.
     assert_eq(CRAB_GAL_CELL_H, CRAB_THUMB_H + CRAB_GRID_CELL_H, "a gallery cell is a thumbnail plus a name row");
     assert_eq(crab_gal_cell_w(), crab_col_name_min(), "...and as wide as the NAME column's floor");
@@ -6339,9 +6664,9 @@ fn t_ov_clean(scr): i64 {
 fn t_overwrite_walk(): i64 {
     test_group("crab — 0.8.7: a real tree copied onto an existing one STOPS and asks, per file");
     # ⭐⭐ THIS DRIVES THE SHIPPING WALK AGAINST REAL DIRECTORIES, not a predicate: `crab_walk_readdir`
-    # has a host arm over `getdents64`, so `crab_op_step` here is the same function the idle tick
-    # calls. ⛔ That distinction is this codebase's most expensive lesson — recursive copy and delete
-    # never ran in any shipped build because the tick called a DIFFERENT function than the tests did.
+    # runs on both targets, so `crab_op_step` here is the same function the idle tick calls. ⛔ That
+    # distinction is this codebase's most expensive lesson — recursive copy and delete never ran in any
+    # shipped build because the tick called a DIFFERENT function than the tests did.
     var w1 = alloc(CRAB_PATH_MAX); var w2 = alloc(CRAB_PATH_MAX); var wst = alloc(STAT_BUFSZ);
     # A source tree: build/ovsrc/{a.txt, keep.txt} — and a destination already holding a.txt.
     # ⛔⛆ A TEST THAT LEAVES DEBRIS FAILS THE **NEXT** RUN, WHICH IS THE WORST KIND OF FLAKE — it
@@ -6593,6 +6918,9 @@ fn t_flags(): i64 {
     assert_eq(crab_flag_of("-h"), CrabFlag.CRAB_FLAG_HELP, "-h is help");
     assert_eq(crab_flag_of("--help"), CrabFlag.CRAB_FLAG_HELP, "--help is help");
     assert_eq(crab_flag_of("--about"), CrabFlag.CRAB_FLAG_ABOUT, "--about is about");
+    assert_eq(crab_flag_of("--version"), CrabFlag.CRAB_FLAG_VERSION, "--version is the version");
+    assert_eq(crab_flag_of("-V"), CrabFlag.CRAB_FLAG_VERSION, "-V is the version");
+    assert_eq(crab_flag_of("-v"), CrabFlag.CRAB_FLAG_UNKNOWN, "...and -v is not");
     assert_eq(crab_flag_of("/bin"), CrabFlag.CRAB_FLAG_NONE, "a path is no flag");
     assert_eq(crab_flag_of(""), CrabFlag.CRAB_FLAG_NONE, "an empty argument is no flag");
     # ⛔ UNKNOWN IS NOT NONE. A `-x` read as NONE would reach crab_path_usable and be refused as a
@@ -6614,6 +6942,7 @@ fn t_flags(): i64 {
     assert_eq(t_substr(ht, "--about"), 1, "  ...and names every flag it accepts: --about");
     assert_eq(t_substr(ht, "--help"), 1, "  ...--help");
     assert_eq(t_substr(ht, "-h"), 1, "  ...-h");
+    assert_eq(t_substr(ht, "-V, --version"), 1, "  ...-V and --version");
     # ⛔ THE KEYS ARE IN IT, because nothing else writes them down: the menus carry six verbs and
     # every other binding is discoverable only by being told.
     assert_eq(t_substr(ht, "u "), 1, "help lists the refresh key");
@@ -6628,13 +6957,33 @@ fn t_flags(): i64 {
     assert_eq(t_substr(at, "...anyone? ...anyone?"), 1, "  ...and closes on the Ben-Stein line");
     assert_eq(t_substr(at, "Ferris"), 0, "  ...and NEVER says Ferris — saying it is what kills the joke");
     assert_eq(t_substr(at, "Rust"), 0, "  ...nor explains the Rust half");
-    assert_eq(t_substr(at, "GPL-3.0-only"), 1, "about carries the licence");
-    # ⚠ NO VERSION, DELIBERATELY: VERSION is the single source of truth and no build-time define
-    # reaches a source file, so a version string here would be a second copy that drifts at the first
-    # cut nobody remembered.
-    assert_eq(t_substr(at, "0.8."), 0, "about claims no version — there is no way to keep one true");
-    assert_eq(t_substr(ht, "0.8."), 0, "  ...nor does help");
-    assert_eq(crab_flag_of("--version"), CrabFlag.CRAB_FLAG_UNKNOWN, "  ...and --version is honestly UNKNOWN rather than a lie");
+    assert_eq(t_substr(at, "\nAGPL-3.0-only"), 1, "about carries the licence");
+    # ⛔ THE LICENCE NAMED IS THE LICENCE SHIPPED: the LICENSE file and the manifest say the same.
+    var lic = alloc(256);
+    var lfd = sys_open("LICENSE", O_RDONLY, 0);
+    var lgot = sys_read(lfd, lic, 200);
+    sys_close(lfd);
+    assert_eq(lgot, 200, "fixture: LICENSE");
+    store8(lic + 200, 0);
+    assert_eq(t_substr(lic, "AFFERO GENERAL PUBLIC LICENSE"), 1, "...and it is the text in LICENSE");
+
+    test_group("crab — 0.12.0: --version says what VERSION says");
+    # ⭐ The compiler reads the number out of `[package].version` (cyrius 6.5.21), which is `${file:VERSION}`,
+    # so there is no second copy to drift. The expected value here is the file.
+    var vf = alloc(64);
+    var vfd = sys_open("VERSION", O_RDONLY, 0);
+    var vgot = sys_read(vfd, vf, 63);
+    sys_close(vfd);
+    assert(vgot > 5, "fixture: VERSION");
+    store8(vf + vgot, 0);
+    if (load8(vf + vgot - 1) == 10) { store8(vf + vgot - 1, 0); }
+    var vl = crab_version_line();
+    assert_eq(t_substr(vl, "crab "), 1, "the line names the program");
+    assert_eq(t_streq(vl + 5, vf), 1, "...and the version in VERSION");
+    assert_eq(crab_version_line(), vl, "composed in the line buffer");
+    assert_eq(t_streq(vl + 5, vf), 1, "...which a second call resets");
+    assert_eq(t_substr(at, vf), 0, "about still claims no version");
+    assert_eq(t_substr(ht, vf), 0, "...nor does help");
     return 0;
 }
 
@@ -6708,11 +7057,9 @@ fn t_refresh(): i64 {
     # ⛔ NOT F5, NOT Esc, NOT Tab, NOT F2..F10 — the compositor claims those and never forwards them.
     assert_neq(crab_menu_accel(CRAB_MI_REFRESH), 0x3E, "Refresh is not on F5 — aethersafha takes F5 for maximize");
 
-    test_group("crab — 0.8.7: a refresh KEEPS the thumbnail cache — the decode budget is not spent twice");
-    # ⛔⛔ REVIEW FINDING, BEFORE IT SHIPPED: `crab_relist` wipes the 64-slot cache because a WRITE can
-    # make a name mean a different file. A refresh writes nothing; wiping on `u` would re-decode the
-    # selected image (or every visible gallery cell) and charge it AGAIN to a budget nothing refunds —
-    # four presses on a 1024x1024 image and the session never draws a thumbnail again.
+    test_group("crab — 0.8.7: a refresh KEEPS the thumbnail cache — nothing is decoded twice");
+    # ⛔ `crab_relist` wipes the 64-slot cache because a WRITE can make a name mean a different file. A
+    # refresh writes nothing; wiping on `u` would blank a gallery and decode every visible cell again.
     crab_tc_clear();
     var tci = crab_tc_claim("/pics/a.png");
     assert(tci >= 0, "fixture: a thumbnail slot is claimed for /pics/a.png");
@@ -7407,9 +7754,8 @@ fn t_del_prompt(): i64 {
 
 fn t_volumes(): i64 {
     test_group("crab — M6: VOLUMES, and the row map two sections need");
-    # ⭐ agnos `mountlist`#104 (1.56.59) closed the gate crab filed on 2026-09-02. ⛔ BOTH SYSCALLS
-    # ARE AGNOS-ONLY — no host arm exists for `sys_mountlist` or `sys_statfs` — so
-    # `crab_volumes_build` cannot be exercised here. Everything DECIDABLE was lifted into pure
+    # ⭐ agnos `mountlist`#104 (1.56.59) closed the gate crab filed on 2026-09-02. ⛔ LINUX HAS NO
+    # `sys_mountlist`, so `crab_volumes_build` cannot be exercised here. Everything DECIDABLE was lifted into pure
     # helpers precisely so this group can reach it: the accessors, the capacity arithmetic, the
     # alias dedup, and the row map.
 
@@ -7434,6 +7780,7 @@ fn t_volumes(): i64 {
     assert_eq(t_streq(crab_vol_label(1), "ext2"), 1, "backend 1 is ext2");
     assert_eq(t_streq(crab_vol_label(2), "FAT"), 1, "backend 2 is FAT");
     assert_eq(t_streq(crab_vol_label(3), "exFAT"), 1, "backend 3 is exFAT");
+    assert_eq(t_streq(crab_vol_label(4), "ZFS"), 1, "backend 4 is ZFS (agnos 1.57.11)");
     # ⚠ 0 is FS_NONE, which the ABI says is never emitted — but crab names it rather than trusting.
     assert_eq(t_streq(crab_vol_label(0), "unknown"), 1, "an unexpected backend is named, not blank");
     assert_eq(t_streq(crab_vol_label(99), "unknown"), 1, "...whatever it is");

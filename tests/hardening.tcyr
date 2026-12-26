@@ -17,12 +17,11 @@ fn t_p(rel): i64 {
     return t_buf;
 }
 
-# Remove a tree. It reads `getdents64` itself: the tree walk cuts a long name, as agnos's does, and the
-# fixtures hold long names that have to go too.
+# Remove a tree. It reads `getdents64` itself, so the walk under test is not what cleans up after it.
 fn t_rmtree(path): i64 {
     sys_chmod(path, 0x1ED);
     var raw = alloc(8192);
-    var child = alloc(CRAB_PATH_MAX);
+    var child = alloc(512);
     var fd = sys_open(path, O_RDONLY, 0);
     if (fd >= 0) {
         var guard = 0;
@@ -36,7 +35,7 @@ fn t_rmtree(path): i64 {
                 if ((load8(nm) == 46) && (load8(nm + 1) == 0)) { dots = 1; }
                 if ((load8(nm) == 46) && (load8(nm + 1) == 46) && (load8(nm + 2) == 0)) { dots = 1; }
                 if (dots == 0) {
-                    crab_join_n(child, CRAB_PATH_MAX, path, nm);
+                    crab_join_n(child, 512, path, nm);
                     if (load8(raw + off + 18) == 4) { t_rmtree(child); } else { sys_unlink(child); }
                 }
                 off = off + reclen;
@@ -76,6 +75,33 @@ fn t_size(rel): i64 {
 fn t_is_link(rel): i64 {
     var p = t_p(rel);
     return crab_fs_is_link(p, strlen(p), fst);
+}
+
+# The descriptor the next open would get: the same number before and after means none was left open.
+fn t_next_fd(): i64 {
+    var fd = sys_open("/dev/null", O_RDONLY, 0);
+    if (fd >= 0) { sys_close(fd); }
+    return fd;
+}
+
+# How many entries `path` holds besides the dot entries, or -1. It reads `getdents64` itself, so the walk
+# under test does not count its own work.
+fn t_files(path): i64 {
+    var fd = sys_open(path, O_RDONLY, 0);
+    if (fd < 0) { return 0 - 1; }
+    var raw = alloc(8192);
+    var n = 0 - 2;
+    var got = sys_getdents64(fd, raw, 8192);
+    while (got > 0) {
+        var off = 0;
+        while (off < got) {
+            off = off + (load8(raw + off + 16) | (load8(raw + off + 17) << 8));
+            n = n + 1;
+        }
+        got = sys_getdents64(fd, raw, 8192);
+    }
+    sys_close(fd);
+    return n;
 }
 
 # Drive the running operation until it stops or asks. -> its last answer.
@@ -637,6 +663,46 @@ fn t_dirent(raw, at, name, nlen, type): i64 {
     return at + reclen;
 }
 
+# One `getdents64` record at raw + at. -> where the next one starts.
+fn t_dirent64(raw, at, name, nlen, type): i64 {
+    var reclen = (19 + nlen + 1 + 7) & (0 - 8);
+    var i = 0;
+    while (i < reclen) { store8(raw + at + i, 0); i = i + 1; }
+    store8(raw + at, 7);
+    store8(raw + at + 16, reclen & 255);
+    store8(raw + at + 17, reclen >> 8);
+    store8(raw + at + 18, type);
+    i = 0;
+    while (i < nlen) { store8(raw + at + 19 + i, load8(name + i)); i = i + 1; }
+    return at + reclen;
+}
+
+# The i'th of 130 short names: a..z, then a0..z3.
+var t_small_buf = 0;
+fn t_small(i): i64 {
+    if (t_small_buf == 0) { t_small_buf = alloc(8); }
+    store8(t_small_buf, 97 + i % 26);
+    store8(t_small_buf + 1, 0);
+    if (i >= 26) {
+        store8(t_small_buf + 1, 48 + (i - 26) / 26);
+        store8(t_small_buf + 2, 0);
+    }
+    return t_small_buf;
+}
+
+# Which of the fixture's 133 names `nm` is, or -1.
+fn t_small_index(nm, l63, l70, n255): i64 {
+    if (t_streq(nm, l63) == 1) { return 130; }
+    if (t_streq(nm, l70) == 1) { return 131; }
+    if (t_streq(nm, n255) == 1) { return 132; }
+    var i = 0;
+    while (i < 130) {
+        if (t_streq(nm, t_small(i)) == 1) { return i; }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
 fn t_whole_names(): i64 {
     test_group("crab 0.11.4: the record holds a whole name, and the fields around it agree");
     assert_eq(CRAB_NAME_MAX, CRAB_NAME_CHARS + 1, "a name field holds the longest name and its NUL");
@@ -657,7 +723,8 @@ fn t_whole_names(): i64 {
     at = t_dirent(raw, at, "sub", 3, 2);
     at = t_dirent(raw, at, "lnk", 3, 3);
     at = t_dirent(raw, at, "eight888", 8, 0);
-    assert_eq(crab_dirents_take(raw, at, buf, 0), 4, "⛔ the dot entries and an empty name are not rows");
+    assert_eq(crab_dirents_take(raw, at, buf, 0, CRAB_MAX_ENTRIES), 4,
+      "⛔ the dot entries and an empty name are not rows");
     assert_eq(crab_cstr_len(buf, CRAB_NAME_MAX), CRAB_NAME_CHARS, "⭐ the 255-byte name arrives whole");
     assert_eq(load8(buf + CRAB_REC_TYPE), CRAB_KIND_FILE, "a file is a file");
     assert_eq(t_streq(buf + CRAB_REC_SZ, "sub"), 1, "the next row starts on the next record");
@@ -670,44 +737,63 @@ fn t_whole_names(): i64 {
     var i = 0;
     while (i < CRAB_REC_SZ) { store8(buf + 4 * CRAB_REC_SZ + i, 65); i = i + 1; }
     var at2 = t_dirent(raw, 0, "x", 1, 1);
-    assert_eq(crab_dirents_take(raw, at2, buf, 4), 5, "the total carries across chunks");
+    assert_eq(crab_dirents_take(raw, at2, buf, 4, CRAB_MAX_ENTRIES), 5, "the total carries across chunks");
     assert_eq(t_streq(buf + 4 * CRAB_REC_SZ, "x"), 1, "...into the next free row");
     assert_eq(load8(buf + 4 * CRAB_REC_SZ + 200), 0, "⛔ ...with nothing left of what was there");
     assert_eq(load8(buf + 4 * CRAB_REC_SZ + CRAB_REC_TYPE), CRAB_KIND_FILE, "...the type byte included");
     # Past the cap: counted, never stored.
     var guard = buf + CRAB_MAX_ENTRIES * CRAB_REC_SZ;
     store8(guard, 90);
-    assert_eq(crab_dirents_take(raw, at2, buf, CRAB_MAX_ENTRIES), CRAB_MAX_ENTRIES + 1, "past the cap it still counts");
+    assert_eq(crab_dirents_take(raw, at2, buf, CRAB_MAX_ENTRIES, CRAB_MAX_ENTRIES), CRAB_MAX_ENTRIES + 1,
+      "past the cap it still counts");
     assert_eq(load8(guard), 90, "⛔ ...and writes nothing past the buffer");
     # Kernel data that does not add up ends the walk.
     store8(raw, 0); store8(raw + 1, 0);
-    assert_eq(crab_dirents_take(raw, 64, buf, 7), 7, "⛔ a zero reclen stops instead of spinning");
+    assert_eq(crab_dirents_take(raw, 64, buf, 7, CRAB_MAX_ENTRIES), 7, "⛔ a zero reclen stops instead of spinning");
     store8(raw, 4);
-    assert_eq(crab_dirents_take(raw, 64, buf, 7), 7, "⛔ so does one shorter than its header");
+    assert_eq(crab_dirents_take(raw, 64, buf, 7, CRAB_MAX_ENTRIES), 7, "⛔ so does one shorter than its header");
     at2 = t_dirent(raw, 0, "abc", 3, 1);
-    assert_eq(crab_dirents_take(raw, at2 - 1, buf, 7), 7, "⛔ a record reaching past the bytes read is not read");
+    assert_eq(crab_dirents_take(raw, at2 - 1, buf, 7, CRAB_MAX_ENTRIES), 7,
+      "⛔ a record reaching past the bytes read is not read");
     store8(raw + 3, 200);
-    assert_eq(crab_dirents_take(raw, at2, buf, 7), 7, "⛔ a name longer than its record is not read");
-    assert_eq(crab_dirents_take(raw, 7, buf, 7), 7, "fewer bytes than a header is the end");
+    assert_eq(crab_dirents_take(raw, at2, buf, 7, CRAB_MAX_ENTRIES), 7,
+      "⛔ a name longer than its record is not read");
+    assert_eq(crab_dirents_take(raw, 7, buf, 7, CRAB_MAX_ENTRIES), 7, "fewer bytes than a header is the end");
 
-    test_group("crab 0.11.4: the tree walk's kernel records widen correctly");
-    var k = alloc(2 * CRAB_KREC_SZ);
+    # The tree walk's buffer is smaller, so the cap is the caller's.
+    at2 = t_dirent(raw, 0, "x", 1, 1);
+    at2 = t_dirent(raw, at2, "yy", 2, 2);
+    at2 = t_dirent(raw, at2, "z", 1, 1);
     i = 0;
-    while (i < 2 * CRAB_KREC_SZ) { store8(k + i, 0); i = i + 1; }
-    i = 0;
-    while (i < CRAB_KREC_NAME_CHARS) { store8(k + i, 98); i = i + 1; }
-    store8(k + CRAB_KREC_TYPE, 1);
-    store8(k + CRAB_KREC_SZ, 99);
-    i = 0;
-    while (i < CRAB_REC_SZ) { store8(buf + i, 65); i = i + 1; }
-    assert_eq(crab_krecs_widen(k, 2, buf), 2, "both records");
-    assert_eq(crab_cstr_len(buf, CRAB_NAME_MAX), CRAB_KREC_NAME_CHARS, "a 62-byte kernel name keeps its length");
-    assert_eq(load8(buf + CRAB_REC_TYPE), 1, "⛔ the type comes from byte 63 and lands in the wide slot");
-    assert_eq(t_streq(buf + CRAB_REC_SZ, "c"), 1, "⛔ kernel records are read at the kernel's stride");
-    i = 0;
-    while (i < CRAB_KREC_SZ) { store8(k + i, 100); i = i + 1; }
-    crab_krecs_widen(k, 1, buf);
-    assert_eq(crab_cstr_len(buf, CRAB_NAME_MAX), CRAB_KREC_TYPE, "⛔ a record with no NUL stops before its type byte");
+    while (i < 3 * CRAB_REC_SZ) { store8(buf + i, 90); i = i + 1; }
+    assert_eq(crab_dirents_take(raw, at2, buf, 0, 2), 3, "past a smaller cap it counts too");
+    assert_eq(t_streq(buf + CRAB_REC_SZ, "yy"), 1, "...having stored up to it");
+    assert_eq(load8(buf + 2 * CRAB_REC_SZ), 90, "⛔ ...and nothing past it");
+    # Only `.` and `..` are left out: a dotfile is a file, and so is a name made of three dots.
+    assert_eq(crab_dirent_put(buf, 0, 2, ".x", 2, 0), 1, "a dotfile is an entry");
+    assert_eq(crab_dirent_put(buf, 1, 2, "...", 3, 1), 2, "...and so is a folder named with three dots");
+    assert_eq(t_streq(buf + CRAB_REC_SZ, "..."), 1, "...under its own name");
+    assert_eq(crab_dirent_put(buf, 1, 2, "x.", 2, 0), 2, "...and a two-byte name that ends in one");
+    assert_eq(crab_dirent_put(buf, 2, 2, "..", 2, 1), 2, "the parent is not");
+
+    test_group("crab 0.12.0: the tree walk's Linux records become rows");
+    at2 = t_dirent64(raw, 0, ".", 1, 4);
+    at2 = t_dirent64(raw, at2, "..", 2, 4);
+    at2 = t_dirent64(raw, at2, n255, CRAB_NAME_CHARS, 8);
+    at2 = t_dirent64(raw, at2, "sub", 3, 4);
+    at2 = t_dirent64(raw, at2, "lnk", 3, 10);
+    assert_eq(crab_walk_take(raw, at2, buf, 64), 3, "three entries and no dot entries");
+    assert_eq(crab_cstr_len(buf, CRAB_NAME_MAX), CRAB_NAME_CHARS, "a 255-byte name arrives whole");
+    assert_eq(load8(buf + CRAB_REC_TYPE), CRAB_KIND_FILE, "a file is a file");
+    assert_eq(load8(buf + CRAB_REC_SZ + CRAB_REC_TYPE), CRAB_KIND_DIR, "4 is a directory");
+    assert_eq(load8(buf + 2 * CRAB_REC_SZ + CRAB_REC_TYPE), CRAB_KIND_FILE, "a link is a leaf");
+    at2 = t_dirent64(raw, 0, "a", 1, 8);
+    at2 = t_dirent64(raw, at2, t_run_of(98, 256), 256, 8);
+    assert(crab_walk_take(raw, at2, buf, 64) < 0,
+      "⛔ a name longer than a record is an error, not an entry passed over");
+    at2 = t_dirent64(raw, 0, "a", 1, 8);
+    store8(raw + 16, 0); store8(raw + 17, 0);
+    assert(crab_walk_take(raw, at2, buf, 64) < 0, "⛔ a zero reclen is an error, not a spin");
 
     test_group("crab 0.11.4: a sentence quotes a name without losing its keys");
     var q = alloc(CRAB_NAME_MAX + 8);
@@ -823,17 +909,161 @@ fn t_whole_names(): i64 {
     assert_eq(crab_dup_scan(d2, rb, 2, szs, mts, mk2, sc1), 1,
       "⛔ the duplicate scan sees two files, not one read twice");
 
-    test_group("crab 0.11.4: the tree walk still sees what agnos gives it");
+    test_group("crab 0.12.0: the tree walk reads whole names, in batches, each once");
+    # 130 names of one and two bytes, whose records are the smallest there are, and one each of 63, 70 and
+    # 255: more than two batches, so the read has to resume.
     t_mkdir("w3");
-    t_write(t_in("w3", l70), "X");
-    var wb = alloc(4 * CRAB_REC_SZ);
-    var wc = alloc(8);
-    store64(wc, 0);
     var d3 = alloc(CRAB_PATH_MAX);
     crab_strcpy_n(d3, t_p("w3"), CRAB_PATH_MAX);
-    assert_eq(crab_walk_readdir(d3, crab_cstr_len(d3, CRAB_PATH_MAX), wb, 4, wc), 1, "one entry");
-    assert_eq(crab_cstr_len(wb, CRAB_NAME_MAX), CRAB_KREC_NAME_CHARS,
-      "⛔ cut where the kernel cuts, until `lseek` can seek a directory");
+    i = 0;
+    while (i < 130) { t_write(t_in("w3", t_small(i)), "s"); i = i + 1; }
+    var l63 = t_run_of(99, 63);
+    t_write(t_in("w3", l63), "X");
+    t_write(t_in("w3", l70), "X");
+    # ⚠ Past `CRAB_PATH_MAX` with its folder, so crab could list it here and not open it.
+    var p255 = alloc(512);
+    crab_join_n(p255, 512, d3, n255);
+    sys_close(sys_open(p255, O_WRONLY | O_CREAT | O_TRUNC, 0x1A4));
+    var wb = alloc((CRAB_READDIR_BATCH + 200) * CRAB_REC_SZ);
+    var wc = alloc(8);
+    store64(wc, 0);
+    var seen = alloc(133);
+    i = 0;
+    while (i < 133) { store8(seen + i, 0); i = i + 1; }
+    var batches = 0;
+    var most = 0;
+    var total = 0;
+    var strange = 0;
+    while ((load64(wc) != 0 - 1) && (batches < 100)) {
+        var got = crab_walk_readdir(d3, crab_cstr_len(d3, CRAB_PATH_MAX), wb, wc);
+        if (got > most) { most = got; }
+        var j = 0;
+        while (j < got) {
+            var at3 = t_small_index(wb + j * CRAB_REC_SZ, l63, l70, n255);
+            if (at3 < 0) { strange = strange + 1; } else { store8(seen + at3, load8(seen + at3) + 1); }
+            j = j + 1;
+        }
+        total = total + got;
+        batches = batches + 1;
+    }
+    assert(batches > 2, "it took more than two batches");
+    assert(most <= CRAB_READDIR_BATCH, "⛔ no batch is larger than the buffer it is read into");
+    assert_eq(total, 133, "every entry came back");
+    assert_eq(strange, 0, "...under a name that is in the folder");
+    var once = 0;
+    i = 0;
+    while (i < 133) { if (load8(seen + i) == 1) { once = once + 1; } i = i + 1; }
+    assert_eq(once, 133, "⛔ ...each exactly once");
+    # An agnos before 1.57.18 gives no position in a directory. That is neither the top nor the end.
+    store64(wc, CRAB_WALK_NOPOS);
+    assert(crab_walk_readdir(d3, crab_cstr_len(d3, CRAB_PATH_MAX), wb, wc) < 0,
+      "⛔ no position to resume from is an error");
+    store64(wc, 0 - 1);
+    assert_eq(crab_walk_readdir(d3, crab_cstr_len(d3, CRAB_PATH_MAX), wb, wc), 0, "...and the end is still the end");
+    var file3 = alloc(CRAB_PATH_MAX);
+    crab_strcpy_n(file3, t_p(t_in("w3", l63)), CRAB_PATH_MAX);
+    store64(wc, 0);
+    assert(crab_walk_readdir(file3, crab_cstr_len(file3, CRAB_PATH_MAX), wb, wc) < 0,
+      "a file is not a folder to walk");
+    assert_eq(load64(wc), 0, "...and the position is left alone");
+
+    test_group("crab 0.12.0: a kernel that gives no position in a directory");
+    # What an agnos before 1.57.18 answers: -1 to every seek on one. 62 names of one and two bytes are
+    # exactly one read, with `.` and `..`; the 63rd is the one that read cannot hold.
+    t_mkdir("w5"); t_mkdir("w5/fits"); t_mkdir("w5/over"); t_mkdir("w5/in"); t_mkdir("w5/in/deep"); t_mkdir("w5/out");
+    i = 0;
+    while (i < 63) {
+        if (i < 62) { t_write(t_in("w5/fits", t_small(i)), "s"); }
+        t_write(t_in("w5/over", t_small(i)), "s");
+        t_write(t_in("w5/in/deep", t_small(i)), "s");
+        i = i + 1;
+    }
+    t_write("w5/in/one", "s");
+    var fits = t_dir("w5/fits");
+    var over = t_dir("w5/over");
+    var w5 = t_dir("w5");
+    var out5 = t_dir("w5/out");
+    store64(wc, 0);
+    assert_eq(crab_walk_readdir(over, strlen(over), wb, wc), 62, "fixture: one read of the 63 holds 62");
+    var kept = load64(wc);
+    assert(kept > 0, "...and this kernel says where the rest is");
+    # The calls under that read, against the kernel itself: a position goes back to the same record, and the
+    # stand-in for the older kernel refuses to give one and to take one.
+    var wfd = crab_walk_open(over, strlen(over));
+    assert(crab_walk_dents(wfd, raw, CRAB_READDIR_BATCH * CRAB_DIRENT_MIN) > 0, "a first read");
+    var spot = crab_walk_seek(wfd, 0, 1);
+    assert_eq(spot, kept, "...ends where the walk's did");
+    assert(crab_walk_dents(wfd, raw, 4096) > 0, "the rest");
+    var after = load64(raw);
+    assert_eq(crab_walk_seek(wfd, spot, 0), spot, "back to that position");
+    assert(crab_walk_dents(wfd, raw, 4096) > 0, "...is the rest");
+    assert_eq(load64(raw), after, "...from the same record on");
+    crab_walk_noseek = 1;
+    assert_eq(crab_walk_seek(wfd, 0, 1), 0 - 1, "the older kernel gives no position");
+    assert_eq(crab_walk_seek(wfd, spot, 0), 0 - 1, "...and goes to none");
+    crab_walk_noseek = 0;
+    sys_close(wfd);
+    # ⛔ NO READ KEEPS ITS DESCRIPTOR, whichever way it ends: a process on agnos has 32.
+    var fd0 = t_next_fd();
+    assert(crab_walk_readdir(over, strlen(over), wb, wc) > 0, "a resumed read");
+    assert_eq(t_next_fd(), fd0, "⛔ ...closes the folder it opened");
+    store64(wc, 0);
+    assert(crab_walk_readdir(file3, strlen(file3), wb, wc) < 0, "one that fails");
+    assert_eq(t_next_fd(), fd0, "⛔ ...does too");
+    store64(wc, kept);
+    crab_walk_noseek = 1;
+    assert(crab_walk_readdir(over, strlen(over), wb, wc) < 0,
+      "⛔ a resume that cannot move is an error, not the top again");
+    assert_eq(t_next_fd(), fd0, "...with its descriptor closed");
+    assert_eq(load64(wc), kept, "...and the position is left alone");
+    store64(wc, 0);
+    assert_eq(crab_walk_readdir(over, strlen(over), wb, wc), 62, "without positions the first read is the same");
+    assert_eq(load64(wc), CRAB_WALK_NOPOS, "⛔ ...and says there is more it cannot reach, not that it is the end");
+    store64(wc, 0);
+    assert_eq(crab_walk_readdir(fits, strlen(fits), wb, wc), 62, "a folder that one read holds");
+    assert_eq(load64(wc), 0 - 1, "...is at its end: nothing is missing from it");
+    assert_eq(crab_walk_begin(CRAB_OP_CTREE, w5, "over", out5, sc1, sc2, fst), CRAB_FS_OK,
+      "copying the larger one starts");
+    assert_eq(t_run(), CRAB_FS_ESYS, "⛔ ...and fails: a short copy is never called done");
+    assert_eq(t_files(t_dir("w5/out/over")), 0, "⛔ ...before a single file of it is copied");
+    assert_eq(crab_walk_begin(CRAB_OP_CTREE, w5, "fits", out5, sc1, sc2, fst), CRAB_FS_OK,
+      "copying the one that fits starts");
+    assert_eq(t_run(), CRAB_FS_OK, "...and finishes");
+    assert_eq(t_files(t_dir("w5/out/fits")), 62, "...with every file in it");
+    # Further down: the folder that needs a second read is not begun, whatever was copied before it.
+    assert_eq(crab_walk_begin(CRAB_OP_CTREE, w5, "in", out5, sc1, sc2, fst), CRAB_FS_OK,
+      "a folder above such a folder starts");
+    assert_eq(t_run(), CRAB_FS_ESYS, "...fails too");
+    assert_eq(t_files(t_dir("w5/out/in/deep")), 0, "⛔ ...with nothing of the one it could not list");
+    assert_eq(t_files(over), 63, "a failed copy leaves the original whole");
+    assert_eq(crab_walk_begin(CRAB_OP_DTREE, w5, "over", 0, sc1, sc2, fst), CRAB_FS_OK, "a delete needs no position");
+    assert_eq(t_run(), CRAB_FS_OK, "...and finishes");
+    assert_eq(t_exists("w5/over"), 0, "...with the folder gone");
+    crab_walk_noseek = 0;
+    assert_eq(crab_walk_begin(CRAB_OP_CTREE, t_dir("w5/in"), "deep", out5, sc1, sc2, fst), CRAB_FS_OK,
+      "with positions again, the same 63 start");
+    assert_eq(t_run(), CRAB_FS_OK, "...finish");
+    assert_eq(t_files(t_dir("w5/out/deep")), 63, "...and are all there");
+
+    test_group("crab 0.12.0: a folder with long names copies and deletes whole");
+    # ⛔ TWO FILES AGNOS'S 62-BYTE RECORD COULD NOT TELL APART: one named by the other's first 62 bytes.
+    t_mkdir("w4"); t_mkdir("w4/in"); t_mkdir("w4/in/t"); t_mkdir("w4/out");
+    t_write(t_in("w4/in/t", s62), "SHORT");
+    t_write(t_in("w4/in/t", l70), "THELONGONE");
+    var in4 = alloc(CRAB_PATH_MAX);
+    var out4 = alloc(CRAB_PATH_MAX);
+    crab_strcpy_n(in4, t_p("w4/in"), CRAB_PATH_MAX);
+    crab_strcpy_n(out4, t_p("w4/out"), CRAB_PATH_MAX);
+    assert_eq(crab_walk_begin(CRAB_OP_CTREE, in4, "t", out4, sc1, sc2, fst), CRAB_FS_OK, "a folder copy starts");
+    assert_eq(t_run(), CRAB_FS_OK, "...and finishes");
+    assert_eq(t_size(t_in("w4/out/t", l70)), 10, "⭐ the 70-byte name is there, whole, with its own bytes");
+    assert_eq(t_size(t_in("w4/out/t", s62)), 5, "...beside the 62-byte one");
+    # Deleting the folder removes both, and only them.
+    assert_eq(crab_walk_begin(CRAB_OP_DTREE, out4, "t", 0, sc1, sc2, fst), CRAB_FS_OK, "a folder delete starts");
+    assert_eq(t_run(), CRAB_FS_OK, "...and finishes");
+    assert_eq(t_exists("w4/out/t"), 0, "⭐ the folder is gone");
+    assert_eq(t_exists(t_in("w4/in/t", l70)), 1, "...and the original is not");
+    assert_eq(t_exists(t_in("w4/in/t", s62)), 1, "...nor its sibling");
 
     test_group("crab 0.11.4: long names cost a frame nothing");
     var fb = alloc(8 * CRAB_REC_SZ);
@@ -890,7 +1120,77 @@ fn t_grid(): i64 {
     assert(crab_render(surf, 0, rs) != 0, "a full-screen gallery renders");
     var vb = alloc(16);
     assert_eq(crab_grid_visible(crab_pane_widget(0), vb, n), 1, "...and reports a range");
-    assert(load64(vb + 8) - load64(vb) + 1 <= CRAB_TC_N, "⛔ no longer than the cache");
+    assert(load64(vb + 8) - load64(vb) + 1 < CRAB_TC_N, "⛔ shorter than the cache: one slot is the preview's");
+    return 0;
+}
+
+# The idle tick's two picture steps, `ticks` times over 70 pictures in a full-screen gallery beside the preview
+# of entry `sel`: the gallery's (`crab_gal_next`), then the preview's. -> how many of them asked for a picture
+# not answered yet. ⚠ None of the files exists, so each answer is "cannot decode", which is kept like a
+# picture; it is the slots that are counted.
+fn t_gal_ticks(buf, sel, ticks, vb, scr): i64 {
+    var asked = 0;
+    var t = 0;
+    while (t < ticks) {
+        var g = crab_gal_next("/g", buf, load64(vb), load64(vb + 8), scr);
+        if (g >= 0) { asked = asked + 1; crab_thumb_step("/g", buf + g * CRAB_REC_SZ, scr); }
+        if (crab_thumb_slot_for("/g", buf + sel * CRAB_REC_SZ, scr) < 0) { asked = asked + 1; }
+        crab_thumb_step("/g", buf + sel * CRAB_REC_SZ, scr);
+        t = t + 1;
+    }
+    return asked;
+}
+
+# ⛔ The gallery filled every slot, the preview of a picture past its range took one more, and each then threw out
+# what the other had just decoded: a decode and a redraw on every idle tick, for as long as the window was open.
+fn t_grid_preview(): i64 {
+    test_group("crab — 0.12.0: a full gallery and the preview do not push each other out of the cache");
+    var n = 70;
+    var buf = alloc(n * CRAB_REC_SZ);
+    var gz = alloc(n * 8);
+    var gm = alloc(n * 8);
+    var sl = alloc(8);
+    var sr = alloc(8);
+    var vb = alloc(16);
+    var scr = alloc(CRAB_PATH_MAX);
+    var i = 0;
+    while (i < n * CRAB_REC_SZ) { store8(buf + i, 0); i = i + 1; }
+    i = 0;
+    while (i < n) {
+        var rec = buf + i * CRAB_REC_SZ;
+        crab_strcpy_n(rec, "p00.png", CRAB_REC_SZ);
+        store8(rec + 1, 48 + i / 10);
+        store8(rec + 2, 48 + i % 10);
+        store64(gz + i * 8, 1000);
+        store64(gm + i * 8, 1000);
+        i = i + 1;
+    }
+    var rs = crab_rs();
+    var surf = dh_surface_new(1920, 1080);
+    # Entry 10 is in the gallery's range, entry 66 past it.
+    var pass = 0;
+    while (pass < 2) {
+        var sel = 10;
+        if (pass == 1) { sel = 66; }
+        store64(sl, 0);
+        store64(sr, 0);
+        crab_rs_reset(rs);
+        crab_rs_pane(rs, 0, buf, n, "/g", gz, gm, CRAB_PANE_OK, 0, sel, sl);
+        crab_rs_pane(rs, 1, buf, 1, "/", gz, gm, CRAB_PANE_OK, 0, 0, sr);
+        crab_rs_view(rs, CRAB_VIEW_GALLERY);
+        crab_rs_preview(rs, 1);
+        assert(crab_render(surf, 0, rs) != 0, "a full-screen gallery beside the preview renders");
+        assert_eq(crab_grid_visible(crab_pane_widget(0), vb, n), 1, "...and reports a range");
+        assert_eq(load64(vb), 0, "fixture: from the first picture");
+        assert_eq(load64(vb + 8), CRAB_TC_N - 2, "...to one short of the cache");
+        crab_thumb_forget();
+        assert(t_gal_ticks(buf, sel, 200, vb, scr) >= CRAB_TC_N - 1, "the first ticks answer them");
+        assert_eq(t_gal_ticks(buf, sel, 200, vb, scr), 0, "⛔ and then there is nothing left to ask");
+        assert(crab_thumb_slot_for("/g", buf + sel * CRAB_REC_SZ, scr) >= 0, "the preview has its answer");
+        assert_eq(crab_gal_next("/g", buf, load64(vb), load64(vb + 8), scr), 0 - 1, "...and so has every cell");
+        pass = pass + 1;
+    }
+    crab_thumb_forget();
     return 0;
 }
 
@@ -1022,9 +1322,13 @@ fn main(): i64 {
     t_input();
     t_text();
     t_grid();
+    t_grid_preview();
     t_dhancha();
     t_whole_names();
-    return assert_summary();
+    # ⚠ A passing run takes its files away; a failing one leaves them to look at, and the next run clears them.
+    var rc = assert_summary();
+    if (rc == 0) { t_rmtree(t_root); }
+    return rc;
 }
 
 fn _entry(): i64 { var rc = main(); syscall(SYS_EXIT, rc); return 0; }

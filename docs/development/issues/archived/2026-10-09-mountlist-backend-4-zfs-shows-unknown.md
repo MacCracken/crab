@@ -1,6 +1,6 @@
 # `mountlist`#104 backend 4 (ZFS) shows as "unknown" in the VOLUMES sidebar
 
-**Filed by:** agnos 1.57.11 (2026-10-09) · **Severity:** cosmetic · **Status:** OPEN
+**Filed by:** agnos 1.57.11 (2026-10-09) · **Severity:** cosmetic · **Status:** ✅ CLOSED in crab 0.12.0 (2026-12-26): `crab_vol_label` answers `ZFS` for backend 4
 
 ## What changed in agnos
 

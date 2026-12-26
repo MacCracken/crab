@@ -217,9 +217,9 @@ enum CrabCol {
     # States, so the preview can say WHICH kind of nothing it is showing.
     CRAB_TH_NONE      = 0;       # not an image, or nothing selected
     CRAB_TH_OK        = 1;
-    CRAB_TH_TOO_BIG   = 2;       # refused by the per-image budget, BEFORE allocating
-    CRAB_TH_SPENT     = 3;       # the session decode budget is exhausted
-    CRAB_TH_BAD       = 4;       # a decoder error on a file crab was willing to try
+    CRAB_TH_TOO_BIG   = 2;       # over the per-image budget, or a decode that wanted more than its allowance
+    CRAB_TH_BAD       = 3;       # a file crab cannot open or read, or a decoder error on one it can
+    CRAB_TH_NO_MEM    = 4;       # the system had no memory to give; asked again after `CRAB_THUMB_RETRY_MS`
     # ⭐⭐ THE DIMENSION ROW'S OWN STATES (0.9.4). They live here for the same reason the thumbnail's
     # do: the RENDER PATH reads them, and this file is the lowest layer that path may touch.
     # ⛔ PENDING IS NOT STORED, IT IS DERIVED — it is what a LOOKUP returns when no slot holds that
@@ -754,9 +754,8 @@ fn crab_row(col, spec, ncols, namew, name, is_dir, size, mtime, marked): i64 {
 # ⇒ These are the states the kernel can actually report. If agnos ever grows a credential model, a
 # DENIED state belongs here and not before.
 #
-# ⚠ THE CODES ARE `#101`'s, TRANSCRIBED FROM ITS ABI ROW, and `#81` cannot express most of them —
-# which is why the fallback path keeps `#101`'s classification when it made one. See
-# `crab_readdir_into`.
+# ⚠ THE CODES ARE `#101`'s, TRANSCRIBED FROM ITS ABI ROW: `open` answers only -1, so `crab_readdir_why`
+# asks `#101` why a directory could not be listed.
 enum CrabPaneState {
     CRAB_PANE_OK     = 0;    # rows to draw — no notice
     CRAB_PANE_EMPTY  = 1;    # the read succeeded and the directory holds nothing
@@ -802,10 +801,10 @@ fn crab_grid_cell(g, rec, is_dir, marked): i64 {
 # One GALLERY cell: the thumbnail above, the name below.
 #
 # ⛔ THE THUMBNAIL COMES FROM THE CACHE, AND A MISS DRAWS NOTHING RATHER THAN WAITING. The render
-# path cannot decode — decoding needs syscalls and lives in `app.cyr`, above this file, and it costs
-# ~2.2x an image's RGBA size permanently. So a cell shows a picture when the idle tick has already
-# produced one and shows just its name until then. That is what makes a gallery affordable: the
-# view never triggers work, it only displays work already done.
+# path cannot decode — decoding needs syscalls and lives in `app.cyr`, above this file, and it takes up
+# to 120 ms. So a cell shows a picture when the idle tick has already produced one and shows just its
+# name until then. That is what makes a gallery affordable: the view never triggers work, it only
+# displays work already done.
 # ⚠ A cell whose entry is not an image, or whose decode was refused, is simply a name in a taller
 # cell — deliberately not a placeholder glyph, which would need crab to name a colour.
 fn crab_gal_cell(g, dirpath, rec, is_dir, marked): i64 {
@@ -1205,8 +1204,9 @@ fn crab_menu_first(count, isdir, marked): i64 {
 # than a probe — because `statfs`#103 can answer *is this string mounted* but not *are these two the
 # same volume*.
 #
-# ⛔ THE RECORD LAYOUTS ARE FROZEN ABI AND NEITHER IS VENDORED, so crab spells them here.
-#   `mountlist`#104 -> 80-byte records: backend u64 @0 (1 ext2 · 2 FAT · 3 exFAT; 0 never emitted),
+# ⛔ THE RECORD LAYOUTS ARE FROZEN ABI. `mountlist`'s is not in the stdlib, so crab spells it here;
+# `statfs`'s is read through `STATFS_*`.
+#   `mountlist`#104 -> 80-byte records: backend u64 @0 (1 ext2 · 2 FAT · 3 exFAT · 4 ZFS; 0 never emitted),
 #   prefixlen u64 @8 (1..64), prefix @16 (**64 bytes, NUL-PADDED — the tail is not meaningful**).
 #   `statfs`#103   -> 32-byte record: f_bsize @0, f_blocks @8, f_bfree @16, f_bavail @24.
 #   ⚠ The kernel reports BLOCKS; userland does the multiply. Total bytes = `f_blocks * f_bsize`.
@@ -1247,6 +1247,7 @@ fn crab_vol_label(backend): i64 {
     if (backend == 1) { return "ext2"; }
     if (backend == 2) { return "FAT"; }
     if (backend == 3) { return "exFAT"; }
+    if (backend == 4) { return "ZFS"; }
     return "unknown";
 }
 
@@ -3552,10 +3553,10 @@ fn crab_spec_init(): i64 {
 #
 # ⛔⛔ SECURITY AUDIT F1 (2026-08-31) — THIS EXISTS TO BOUND WHAT GETS PARSED, not to save work.
 # The gallery's idle-tick fill used to walk EVERY entry in the pane, so opening a folder ran
-# ~22,500 lines of `chitra` + `sankoch` over every image in it — measured at 8 decodes for opening a
+# ~17,700 lines of `chitra` + `sankoch` over every image in it — measured at 8 decodes for opening a
 # folder against 1 for selecting an entry. Those decoders run in-process, unsandboxed, on bytes
-# someone else chose, over an allocator with no guard pages. The two budgets bound MEMORY; nothing
-# bounded the code paths a crafted file could reach.
+# someone else chose, with no guard pages. The per-image budget bounds MEMORY; nothing bounded the
+# code paths a crafted file could reach.
 # ⇒ **crab now parses what the operator can SEE.** Scrolling is consent; opening a folder is not.
 #
 # ⚠ READ FROM THE LAID-OUT WIDGET, not recomputed from the pane width — `dh_grid_cols` reports the
@@ -3621,10 +3622,11 @@ fn crab_grid_visible(g, out16, count): i64 {
     var last = (lastrow + 1) * cols - 1;
     if (last > count - 1) { last = count - 1; }
     if (first > last) { return 0; }
-    # ⛔⛔ NEVER MORE CELLS THAN THE CACHE HOLDS. Past `CRAB_TC_N` the idle walk evicted a visible image to
-    # decode the next, then found the evicted one uncached and decoded it again: 954 permanent decodes in
-    # one sitting, until the session's whole budget was gone (0.11.2, P(-1) M16).
-    if ((last - first + 1) > CRAB_TC_N) { last = first + CRAB_TC_N - 1; }
+    # ⛔⛔ ALWAYS FEWER CELLS THAN THE CACHE HOLDS. Past `CRAB_TC_N` the idle walk evicted a visible image to
+    # decode the next, then found the evicted one uncached and decoded it again: 954 decodes in one
+    # sitting (0.11.2, P(-1) M16). ⛔ And one slot is the preview's: its picture may lie outside this range,
+    # and 64 cells with that one made 65, which went round in the same way.
+    if ((last - first + 1) > CRAB_TC_N - 1) { last = first + CRAB_TC_N - 2; }
     store64(out16, first);
     store64(out16 + 8, last);
     return 1;
@@ -4728,26 +4730,28 @@ fn crab_thumb_draw(wgt, sds, clx, cly, clw, clh): i64 {
     return 0;
 }
 
-# What the preview says when there is no picture. ⛔ FOUR DIFFERENT NOTHINGS, NAMED SEPARATELY,
-# because they are not the same thing to an operator: "too large" is a permanent property of the
-# file, "budget spent" is a property of this session and explains why the NEXT one will also be
-# blank, and "cannot decode" is a property of this build. A single blank rectangle for all three is
-# how a working feature gets reported as broken.
+# What the preview says when there is no picture. ⛔ DIFFERENT NOTHINGS, NAMED SEPARATELY, because they
+# are not the same thing to an operator: "too large" is a picture that wants more than crab gives one,
+# "cannot decode" is a file crab could not read or its decoder refused, and "out of memory" is the system at
+# that moment and says nothing about the file. A single blank rectangle for all is how a working feature gets
+# reported as broken.
+# ⚠ A large picture can be the second: crab reads the first `CRAB_THUMB_FILE_MAX` bytes of a file, and what is
+# cut there is a damaged file to the decoder unless its header alone put it over the budget. The header of a
+# cut, uncompressed BMP does not: chitra checks that file's length before the picture's size.
 fn crab_thumb_note(state): i64 {
     if (state == CRAB_TH_TOO_BIG) { return "too large to preview"; }
-    if (state == CRAB_TH_SPENT) { return "preview budget spent"; }
     if (state == CRAB_TH_BAD) { return "cannot decode"; }
+    if (state == CRAB_TH_NO_MEM) { return "out of memory"; }
     return "";
 }
 
-# @public — the same four nothings, sized for a GALLERY CELL rather than the preview column.
+# @public — the same nothings, sized for a GALLERY CELL rather than the preview column.
 #
 # ⛔⛆ THE RULE ABOVE WAS HONOURED IN THE PREVIEW AND NOWHERE ELSE. A gallery cell whose decode had
-# been refused drew an empty band and said nothing, so "too large", "budget spent", "cannot decode"
-# and "not decoded yet" were one identical blank — in the view that shows dozens of them at once,
-# which is precisely where telling them apart matters most. The operator reads a screen of blanks as
-# a broken gallery.
-# ⇒ Same four states, same distinctions, shorter words.
+# been refused drew an empty band and said nothing, so "too large", "cannot decode" and "not decoded
+# yet" were one identical blank — in the view that shows dozens of them at once, which is precisely
+# where telling them apart matters most. The operator reads a screen of blanks as a broken gallery.
+# ⇒ Same states, same distinctions, shorter words.
 # ⚠ A CELL IS 10 CHARACTERS WIDE (`crab_col_chars(CRAB_GAL_CELL_W)` = 90 / 9), so the preview's
 # sentences do not fit and are not merely truncated here — a clipped "too large to prev" reads as a
 # rendering fault. These are chosen to fit whole.
@@ -4756,8 +4760,8 @@ fn crab_thumb_note(state): i64 {
 # operator a decode failed when one has not been attempted. Only a DECIDED refusal gets a word.
 fn crab_thumb_note_cell(state): i64 {
     if (state == CRAB_TH_TOO_BIG) { return "too large"; }
-    if (state == CRAB_TH_SPENT) { return "budget"; }
     if (state == CRAB_TH_BAD) { return "no decode"; }
+    if (state == CRAB_TH_NO_MEM) { return "no memory"; }
     return "";
 }
 
@@ -4917,13 +4921,15 @@ fn crab_preview(parent, h, buf, sel, sizes, mtimes, count, imgw, imgh, dstate, t
 # ⭐⭐ THE THUMBNAIL CACHE (M5, the gallery). ONE decoded thumbnail was enough for a preview that
 # describes a single selection; a gallery shows dozens at once.
 #
-# ⛔⛔ IT CACHES THE **RESULT**, WHICH IS THE ONLY THING WORTH CACHING HERE. A decode costs ~2.2x the
-# image's RGBA size and that memory never comes back (`chitra_image_free` is a no-op over a bump
-# allocator) — so the 16 KB downsampled thumbnail is cheap and the decode that produced it is not.
-# Caching results means a gallery scrolled back over costs nothing; caching nothing would re-decode
-# and re-charge the session budget every time the operator moved.
-# ⚠ AND IT CACHES REFUSALS TOO. "Too large" and "cannot decode" are permanent facts about a file, so
-# re-deciding one on the next idle tick would be a spin that also re-reads the file.
+# ⛔⛔ IT CACHES THE **RESULT**, WHICH IS THE ONLY THING WORTH CACHING HERE. The 16 KB downsampled
+# thumbnail is cheap and the decode that produced it is not: up to 120 ms and five times the image's
+# RGBA size while it runs. Caching results means a gallery scrolled back over costs nothing; caching
+# nothing would decode again every time the operator moved.
+# ⚠ AND IT CACHES REFUSALS TOO. Deciding one again on the next idle tick would be a spin that also re-reads
+# the file. "Too large" and "cannot decode" are answers about the file as crab read it, so they stay until
+# the slot is cleared (`crab_tc_clear`) or taken by another picture. ⛔ "Out of memory" is not about the
+# file, so it does not stay: the slot keeps when it was given, and `crab_thumb_step` asks again once
+# `CRAB_THUMB_RETRY_MS` has passed without another.
 #
 # ⛔ FIXED SLOTS, ALLOCATED ONCE, REPLACED ROUND-ROBIN. 64 x (path + state + 64x64 BGRA) is ~1.07 MB
 # taken once for the process. A growable cache on an allocator with no `free()` is not a cache, it
@@ -4935,8 +4941,9 @@ enum CrabTCache {
     CRAB_TC_N       = 64;
     CRAB_TC_PATH    = 0;                # CRAB_PATH_MAX bytes
     CRAB_TC_STATE   = 256;              # a CRAB_TH_* value
-    CRAB_TC_PIX     = 264;              # CRAB_THUMB_BYTES of BGRA
-    CRAB_TC_SLOT    = 16648;            # 264 + 16384
+    CRAB_TC_AT      = 264;              # `clock_now_ms` when CRAB_TH_NO_MEM was given; read under no other state
+    CRAB_TC_PIX     = 272;              # CRAB_THUMB_BYTES of BGRA
+    CRAB_TC_SLOT    = 16656;            # 272 + 16384
 }
 
 var crab_tc = 0;
@@ -5025,7 +5032,7 @@ fn crab_tc_pixels(i): i64 {
 #
 # ⛔ SLOTS, ALLOCATED ONCE, ROUND-ROBIN — the `crab_tc_*` rules above apply unchanged, and for the
 # same reasons. 128 x 440 B = 56,320 B taken once. ⚠ 128 rather than the thumbnail's 64 because a
-# dims slot is 440 bytes against a thumbnail's 16,648: the eye browses locally, and two arrow
+# dims slot is 440 bytes against a thumbnail's 16,656: the eye browses locally, and two arrow
 # directions over 128 files cost nothing where today the second direction costs 3 syscalls a step.
 enum CrabPvCache {
     CRAB_PVC_N      = 128;
@@ -5202,7 +5209,7 @@ fn crab_pvd_row(state, w, h): i64 {
 
 # @public — empty the whole cache. Called from `crab_relist` beside the other invalidations, and for
 # the same reason: every key here is a PATH, and crab is a program that makes a path mean a
-# different file. ⚠ The session SPEND is deliberately not reset — those bytes are still gone.
+# different file.
 fn crab_tc_clear(): i64 {
     # ⚠ Nothing to clear until something is cached; allocating here spent 1.1 MB on a first relist.
     if (crab_tc == 0) { return 0; }

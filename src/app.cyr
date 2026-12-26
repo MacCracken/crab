@@ -40,8 +40,7 @@ enum CrabDir {
     # reading a 4 GB video on a keypress". ⛔ Two files differing only PAST this bound hash alike,
     # which is why `crab_dup_same` also requires equal sizes and why crab says "duplicate".
     CRAB_DUP_READ_MAX = 65536;
-    # ⚠ Records per `readdir_at` call in the tree walk. 64 kernel records = 4 KB = `CRAB_COPY_CHUNK`,
-    # the scratch they land in before `crab_krecs_widen`.
+    # ⚠ Entries per batch in the tree walk, which re-reads its batch for every entry it acts on.
     CRAB_READDIR_BATCH = 64;
     # ⚠ Bytes handed to `getdents#29` per call. A record is at most 264 bytes, so even a directory of
     # the longest names returns dozens at a time.
@@ -61,8 +60,8 @@ enum CrabDir {
     # ⛔ A consumer hard-coding a syscall number is the bug class agnos's roadmap tracks; do not
     # reintroduce one. If a needed wrapper is missing, file it upstream and pin the interim to an
     # explicit expiry, as this one was.
-    # ⚠ M4's copy buffer, and the walk's batch scratch. 4 KiB matches one ext2 block; it is a
-    # throughput knob and nothing else, since every read is drained by a bounded write loop.
+    # ⚠ M4's copy buffer. 4 KiB matches one ext2 block; it is a throughput knob and nothing else,
+    # since every read is drained by a bounded write loop.
     CRAB_COPY_CHUNK = 4096;
 }
 
@@ -215,7 +214,7 @@ fn crab_shift_track(u, edge): i64 {
     if (edge == 1) { crab_shift_mask = crab_shift_mask | b; }
     else {
         # ⛔⛔ AN UNPAIRED RELEASE IS NOT HYPOTHETICAL ON THIS STACK — IT IS MEASURED. The 2026-09-13
-        # QEMU run recorded in `docs/development/issues/2026-09-13-aethersafha-claims-esc-tab-f10.md`
+        # QEMU run recorded in `docs/development/issues/archived/2026-09-13-aethersafha-claims-esc-tab-f10.md`
         # found that *"a claimed key's release is forwarded while its press is not"* — the compositor
         # swallows a press it acts on and `input_map` returns `IA_NONE` for the release, so the
         # release goes through alone. A client counting arrivals concludes the key arrived.
@@ -511,7 +510,7 @@ fn crab_ov_keepboth_name(dst, cap, name, n): i64 {
 }
 
 # =================================================================================================
-# THE FLAG SURFACE (0.8.7) — `crab --help`, `crab --about`, and an unknown flag that says so.
+# THE FLAG SURFACE (0.8.7) — `crab --help`, `--about`, `--version`, and an unknown flag that says so.
 # =================================================================================================
 #
 # ⛔⛆ crab PARSED POSITIONAL PATHS AND NOTHING ELSE, so `crab --about` — which
@@ -523,18 +522,16 @@ fn crab_ov_keepboth_name(dst, cap, name, n): i64 {
 # ABSOLUTE path, so anything beginning with `-` cannot be one. ⇒ An unrecognised `-x` is a FLAG crab
 # does not know, never a path — and it is refused by name rather than mis-diagnosed.
 #
-# ⚠ **NO `--version`, AND THE ABSENCE IS DELIBERATE.** `VERSION` at the repo root is the single
-# source of truth (CLAUDE.md), the manifest interpolates it (`version = "${file:VERSION}"`), and
-# cyrius offers no build-time define that would reach a source file — so a `--version` string would
-# be a SECOND copy of the number, drifting at the first cut nobody remembered. That is the exact
-# failure aethersafha's `version-bump.sh` carries a ⛔⛆ about. It becomes possible the day the
-# toolchain can inject the manifest's version; until then crab does not claim a version it cannot
-# keep true.
+# ⛔ THE VERSION HAS ONE HOME, THE `VERSION` FILE, AND `--version` READS IT AT BUILD TIME.
+# `cyrius build` resolves the manifest's `version = "${file:VERSION}"` and declares it as the string
+# `CYRIUS_PKG_VERSION` in any unit whose code names it. ⛔ Never write the number in a source file: a
+# second copy is wrong at the first release that forgets it.
 enum CrabFlag {
     CRAB_FLAG_NONE    = 0;    # not a flag — a positional argument
     CRAB_FLAG_HELP    = 1;    # -h · --help
     CRAB_FLAG_ABOUT   = 2;    # --about
-    CRAB_FLAG_UNKNOWN = 3;    # begins with '-' and is none of the above
+    CRAB_FLAG_UNKNOWN = 3;    # begins with '-' and is none of the others
+    CRAB_FLAG_VERSION = 4;    # -V · --version
 }
 
 # @public — is `arg` a flag at all? 1 = it begins with '-'. An empty string is not.
@@ -552,6 +549,8 @@ fn crab_flag_of(arg): i64 {
     if (crab_streq_n(arg, "-h", 3) == 1) { return CrabFlag.CRAB_FLAG_HELP; }
     if (crab_streq_n(arg, "--help", 7) == 1) { return CrabFlag.CRAB_FLAG_HELP; }
     if (crab_streq_n(arg, "--about", 8) == 1) { return CrabFlag.CRAB_FLAG_ABOUT; }
+    if (crab_streq_n(arg, "-V", 3) == 1) { return CrabFlag.CRAB_FLAG_VERSION; }
+    if (crab_streq_n(arg, "--version", 10) == 1) { return CrabFlag.CRAB_FLAG_VERSION; }
     return CrabFlag.CRAB_FLAG_UNKNOWN;
 }
 
@@ -599,7 +598,15 @@ fn crab_positional(n, k): i64 {
 # discoverable only by being told. A file manager whose keys exist nowhere in writing is one an
 # operator has to be taught by a person.
 fn crab_help_text(): i64 {
-    return "crab — the sovereign Cyrius-native file manager for AGNOS\n\nusage: crab [LEFT] [RIGHT]\n  LEFT, RIGHT   absolute paths to open in the two panes (default /bin and /)\n\n  -h, --help    this text\n      --about   who Bueller is\n\nkeys:\n  arrows/hjkl   move · Enter descend or open · Backspace up\n  Space         mark · c copy · m move · r rename · n new folder · d delete\n  g             cycle list/grid/gallery · s cycle sort · p preview · b sidebar\n  u             refresh both panes · Tab sidebar focus · F10 menu bar\n  Menu key      the context menu; right-click does the same\n\n⚠ Esc cancels a transfer or closes a popup. On the AGNOS desktop the compositor\n  owns Ctrl+Q (quit), Ctrl+Tab (switch windows) and Ctrl+F4-F10 (window ops).\n";
+    return "crab — the sovereign Cyrius-native file manager for AGNOS\n\nusage: crab [LEFT] [RIGHT]\n  LEFT, RIGHT   absolute paths to open in the two panes (default /bin and /)\n\n  -h, --help    this text\n  -V, --version the version\n      --about   who Bueller is\n\nkeys:\n  arrows/hjkl   move · Enter descend or open · Backspace up\n  Space         mark · c copy · m move · r rename · n new folder · d delete\n  g             cycle list/grid/gallery · s cycle sort · p preview · b sidebar\n  u             refresh both panes · Tab sidebar focus · F10 menu bar\n  Menu key      the context menu; right-click does the same\n\n⚠ Esc cancels a transfer or closes a popup. On the AGNOS desktop the compositor\n  owns Ctrl+Q (quit), Ctrl+Tab (switch windows) and Ctrl+F4-F10 (window ops).\n";
+}
+
+# @public — compose `crab X.Y.Z` in the line buffer; `crab_line_say` prints it. -> the buffer.
+fn crab_version_line(): i64 {
+    crab_line_reset();
+    crab_line_s("crab ");
+    crab_line_s(CYRIUS_PKG_VERSION);
+    return crab_line_buf();
 }
 
 # @public — the about text. ⛔⛔ READ `docs/development/mascot.md` BEFORE EDITING THIS, AND DO NOT
@@ -609,7 +616,7 @@ fn crab_help_text(): i64 {
 # what kills it. ⚠ The doc's discipline, verbatim: *"subtle and infrequent… Do not make it loud or
 # frequent — the whole thing dies if it's trying too hard."*
 fn crab_about_text(): i64 {
-    return "crab 🦀 — the sovereign Cyrius-native file manager for AGNOS.\nDual-pane, keyboard-first, on the dhancha/setu desktop stack.\nGPL-3.0-only. The hermit crab carries its $HOME and reaches out to grab.\n\nThe mascot is Bueller.\n\n...anyone? ...anyone?\n";
+    return "crab 🦀 — the sovereign Cyrius-native file manager for AGNOS.\nDual-pane, keyboard-first, on the dhancha/setu desktop stack.\nAGPL-3.0-only. The hermit crab carries its $HOME and reaches out to grab.\n\nThe mascot is Bueller.\n\n...anyone? ...anyone?\n";
 }
 
 # =================================================================================================
@@ -1099,6 +1106,32 @@ fn crab_resize_wanted(cur_w, cur_h, ask_w, ask_h): i64 {
     return 1;
 }
 
+# @public — give `surf` the extent `w` x `h` (`nb` bytes), over the shared buffer `held` when that already
+# holds `held_nb` == `nb` bytes and over a new one when it does not. -> the buffer to present from, or a
+# negative code with nothing changed: a refused size leaves the window exactly as it was.
+#
+# ⛔ `held` IS NOT CLOSED HERE, EVEN WHEN IT IS REPLACED (0.12.0). The compositor reads the id it was last
+# attached, every frame, until an ATTACH and a COMMIT name another. Until then crab closed the old buffer
+# first and drew the new frame after, so everything composited meanwhile read a slot that was gone, or, since
+# agnos gives a freed id to whoever asks next, another client's pixels. The caller closes it once the COMMIT
+# is out.
+# ⚠ THAT IS ONE FRAME'S WORTH, NOT NONE. A frame the compositor began before it took the COMMIT still reads
+# the old id, and agnos has no way to ask a channel what was received, so crab cannot wait for that. setu's
+# own client does the same there.
+# ⚠ The price is a second shm slot for the length of one frame; with none free the size is refused.
+fn crab_surface_refit(surf, held, held_nb, w, h, nb): i64 {
+    var buf = held;
+    if (nb != held_nb) {
+        buf = setu_buf_create(nb);
+        if (buf <= 0) { return 0 - 1; }
+    }
+    if (dh_surface_resize(surf, w, h) != DHANCHA_OK) {
+        if (buf != held) { setu_buf_close(buf); }
+        return 0 - 1;
+    }
+    return buf;
+}
+
 # ============================================================================================
 # ⭐⭐ SORTING (M3, *deferral #33*) — the pane rendered raw readdir order, which is ON-DISK order
 # ============================================================================================
@@ -1445,7 +1478,7 @@ fn crab_sort_entries(buf, sizes, mtimes, count, mode): i64 {
 # else entirely — passing 0755 where a length belongs, or a length where permissions belong. Nothing
 # in the type system catches it. ⇒ ONE shim per operation, and no other code in crab calls `sys_*`.
 #
-# ⭐ AND THE HOST ARM IS REAL, WHICH IS THE POINT. Unlike `#101` readdir — agnos-only, so the suite
+# ⭐ AND THE HOST ARM IS REAL, WHICH IS THE POINT. Unlike a pane's listing — agnos-only, so the suite
 # can never execute it — these ARE Linux syscalls on the host, so `tests/crab.tcyr` operates on a
 # real temporary directory and asserts on real files. The refusal logic, the join, the overwrite
 # guard and the copy loop are all exercised for real; only the agnos ABI arm is taken on trust.
@@ -1616,9 +1649,8 @@ fn crab_places_sub(dst, n, home, name, scr, statbuf): i64 {
 # -> how many were written, or 0.
 #
 # ⭐ agnos `mountlist`#104 + `statfs`#103, both of which crab filed for and both of which shipped.
-# ⛔⛆ AGNOS-ONLY, AND THE `#ifdef` IS THE WHOLE FUNCTION. Neither syscall has a host arm — there is
-# no `sys_mountlist` or `sys_statfs` in `syscalls_x86_64_linux.cyr` — so on the host this returns 0
-# and the sidebar shows PLACES alone. That is the same irreducible shape `crab_readdir_into` has,
+# ⛔⛆ AGNOS-ONLY, AND THE `#ifdef` IS THE WHOLE FUNCTION. Linux has no `sys_mountlist`, so on the host
+# this returns 0 and the sidebar shows PLACES alone. That is the same irreducible shape `crab_readdir_into` has,
 # and it means **no host test can exercise this function**. ⇒ Everything decidable lives in
 # `ui.cyr`'s pure helpers, which the suite CAN reach: the record accessors, the capacity
 # arithmetic, and the alias dedup. What is left here is the two calls and the copy.
@@ -1628,9 +1660,10 @@ fn crab_places_sub(dst, n, home, name, scr, statbuf): i64 {
 # would ask for far too many records.
 # ⚠ A VOLUME THAT WILL NOT `statfs` IS STILL LISTED, with zeroed capacity. It is mounted — the
 # operator should see it — and `crab_vol_pct` answers 0 for an unknowable volume by construction.
-fn crab_volumes_build(dst, statbuf): i64 {
+fn crab_volumes_build(dst): i64 {
     var n = 0;
     #ifdef CYRIUS_TARGET_AGNOS
+    var sfs[STATFS_BUFSZ];                            # the wrapper writes past the kernel's 32 bytes
     var raw = crab_vol_raw();
     if (raw == 0) { return 0; }
     var got = sys_mountlist(raw, CRAB_VOLS_MAX);
@@ -1662,10 +1695,10 @@ fn crab_volumes_build(dst, statbuf): i64 {
         store64(rec + CRAB_VOL_BSIZE, 0);
         store64(rec + CRAB_VOL_BLOCKS, 0);
         store64(rec + CRAB_VOL_BFREE, 0);
-        if (sys_statfs(rec + CRAB_VOL_PREFIX, pl, statbuf) == 0) {
-            store64(rec + CRAB_VOL_BSIZE, load64(statbuf + 0));
-            store64(rec + CRAB_VOL_BLOCKS, load64(statbuf + 8));
-            store64(rec + CRAB_VOL_BFREE, load64(statbuf + 16));
+        if (sys_statfs(rec + CRAB_VOL_PREFIX, pl, &sfs) == 0) {
+            store64(rec + CRAB_VOL_BSIZE, statfs_bsize(&sfs));
+            store64(rec + CRAB_VOL_BLOCKS, load64(&sfs + STATFS_BLOCKS));
+            store64(rec + CRAB_VOL_BFREE, load64(&sfs + STATFS_BFREE));
         }
         n = n + 1;
         i = i + 1;
@@ -2313,17 +2346,10 @@ fn crab_log_cd(path): i64 {
 # as hiding them, and harder to disbelieve because it is stated outright. The shipped guard was
 # `n >= CRAB_MAX_ENTRIES` alone, so it fired on that directory every time.
 #
-# ⛔ THE CURSOR IS NOT THE ORACLE EITHER, AND THAT IS THE NON-OBVIOUS PART. Testing `cur != -1`
-# reads as the natural fix and does not work: `agnos/kernel/core/ext2.cyr:2412` PARKS the cursor on
-# the record it declined to take — `store64(cursor_uva, blkbase + off)` — whenever the batch budget
-# is reached, and only `:2440` (walked off the end) and `:2392` (start >= dir_size) ever store -1.
-# At exactly the cap the final batch fills, so the cursor is parked rather than exhausted and a
-# cursor test STILL reports the false truncation. The COUNT is what knows: the counting walk
-# resumes from that parked cursor, takes `:2392` immediately, and adds nothing.
-#
-# ⚠ `total < 0` is genuinely unknown, not zero, and has three sources: the `#81` fallback (which has
-# no cursor and so can never count), an I/O error during the counting walk, and the step cap. All
-# three warrant the wordy line — crab knows it is not showing everything and cannot say how much.
+# ⛔ THE COUNT IS THE ORACLE: the listing reads on past a full buffer without storing, so `total` is what
+# the directory really held.
+# ⚠ `total < 0` is genuinely unknown, not zero: a read failed part way, or the step cap was reached.
+# Both warrant the wordy line — crab knows it is not showing everything and cannot say how much.
 fn crab_truncation_note(n, total): i64 {
     if (n < CRAB_MAX_ENTRIES) { return 0; }          # the buffer never filled — nothing to report
     if (total > n) { return 1; }                     # a real cut, with a number behind it
@@ -2356,13 +2382,27 @@ fn crab_rec_fill(rec, name, nlen, kind): i64 {
     return 0;
 }
 
+# @public — add the entry named by the `nlen` bytes at `nm` as row `total` of `buf`, which holds `cap`
+# rows. -> the new total. `.`, `..` and an empty name are not entries; one past `cap` is counted only.
+fn crab_dirent_put(buf, total, cap, nm, nlen, isdir): i64 {
+    if (nlen <= 0) { return total; }
+    if ((nlen == 1) && (load8(nm) == 46)) { return total; }
+    if ((nlen == 2) && (load8(nm) == 46) && (load8(nm + 1) == 46)) { return total; }
+    if (total < cap) {
+        var kind = CRAB_KIND_FILE;
+        if (isdir == 1) { kind = CRAB_KIND_DIR; }
+        crab_rec_fill(buf + total * CRAB_REC_SZ, nm, nlen, kind);
+    }
+    return total + 1;
+}
+
 # @public — take the `got` bytes of `getdents#29` records at `raw` into `buf`, where `total` entries
-# have already been seen. -> the new total. Entries past `CRAB_MAX_ENTRIES` are counted, not stored.
-# ⭐ A FUNCTION SO THE SUITE CAN REACH IT: the loop that calls this runs only on agnos.
+# have already been seen. -> the new total. Entries past `cap` are counted, not stored.
+# ⭐ A FUNCTION SO THE SUITE CAN REACH IT: the loops that call this run only on agnos.
 # ⛔ `raw` IS KERNEL DATA, and a name is NOT NUL-terminated when its record is an exact multiple of 8.
 # A record whose name does not fit it, or reaching past `got`, ends the walk: spinning or reading past
 # the buffer are the alternatives. Record shape, ABI § 4.2: reclen u16, type u8, namelen u8, ino u32, name.
-fn crab_dirents_take(raw, got, buf, total): i64 {
+fn crab_dirents_take(raw, got, buf, total, cap): i64 {
     var off = 0;
     while ((off + 8) <= got) {
         var d = raw + off;
@@ -2370,35 +2410,12 @@ fn crab_dirents_take(raw, got, buf, total): i64 {
         var nlen = load8(d + 3);
         if ((off + reclen) > got) { return total; }
         if ((8 + nlen) > reclen) { return total; }
-        var nm = d + 8;
-        var skip = 0;
-        if (nlen == 0) { skip = 1; }
-        if ((nlen == 1) && (load8(nm) == 46)) { skip = 1; }
-        if ((nlen == 2) && (load8(nm) == 46) && (load8(nm + 1) == 46)) { skip = 1; }
-        if (skip == 0) {
-            if (total < CRAB_MAX_ENTRIES) {
-                var kind = CRAB_KIND_FILE;
-                if (load8(d + 2) == 2) { kind = CRAB_KIND_DIR; }
-                crab_rec_fill(buf + total * CRAB_REC_SZ, nm, nlen, kind);
-            }
-            total = total + 1;
-        }
+        var isdir = 0;
+        if (load8(d + 2) == 2) { isdir = 1; }
+        total = crab_dirent_put(buf, total, cap, d + 8, nlen, isdir);
         off = off + reclen;
     }
     return total;
-}
-
-# @public — turn `k` kernel records (`#81` / `#101`) at `raw` into crab records at `buf`. -> k.
-fn crab_krecs_widen(raw, k, buf): i64 {
-    var i = 0;
-    while (i < k) {
-        var kr = raw + i * CRAB_KREC_SZ;
-        var n = 0;
-        while ((n < CRAB_KREC_TYPE) && (load8(kr + n) != 0)) { n = n + 1; }
-        crab_rec_fill(buf + i * CRAB_REC_SZ, kr, n, load8(kr + CRAB_KREC_TYPE));
-        i = i + 1;
-    }
-    return k;
 }
 
 #ifdef CYRIUS_TARGET_AGNOS
@@ -2425,8 +2442,9 @@ fn crab_readdir_why(path): i64 {
 # agnos-only; on the host it yields 0 (mock panes).
 #
 # ⭐⭐ THROUGH `getdents#29` (0.11.4), BECAUSE IT RETURNS THE WHOLE NAME. `#81` and `#101` cut a name at
-# 62 bytes and say nothing, so a long name listed as its first 62, and a delete aimed at it could
-# remove a sibling named exactly that. Measured: docs/development/issues/2026-11-08-agnos-readdir-cuts-long-names.md.
+# 62 bytes, and said nothing before agnos 1.57.18, so a long name listed as its first 62, and a delete
+# aimed at it could remove a sibling named exactly that. Measured:
+# docs/development/issues/archived/2026-11-08-agnos-readdir-cuts-long-names.md.
 # ⭐ AND WHEN THE BUFFER FILLS, THE READ CONTINUES WITHOUT STORING, purely to count. That is what turns
 # "there are more entries than are shown" into "showing 1024 of 3891".
 fn crab_readdir_into(path, buf): i64 {
@@ -2451,7 +2469,7 @@ fn crab_readdir_into(path, buf): i64 {
                 var got = sys_getdents(fd, raw, CRAB_DIRENT_CHUNK);
                 if (got < 0) { state = 2; }
                 elif (got == 0) { state = 1; }
-                else { total = crab_dirents_take(raw, got, buf, total); }
+                else { total = crab_dirents_take(raw, got, buf, total, CRAB_MAX_ENTRIES); }
             }
         }
         sys_close(fd);
@@ -2589,7 +2607,7 @@ fn crab_sort_needs_stats(mode): i64 {
 # =================================================================================================
 #
 # ⛔⛆ THE LISTING KEEPS ONE BIT, DIR OR NOT, SO A LINK ARRIVES LOOKING LIKE A REGULAR FILE. `#29` does
-# report a symlink, but the tree walk's `#101` record cannot, and one answer in one place is what
+# report a symlink, but only as well as the filesystem typed it, and one answer in one place is what
 # keeps every reader of the type byte agreeing.
 #
 # ⭐⭐ BUT THE STAT SWEEP ALREADY VISITS EVERY ENTRY, so the answer costs **no extra syscall at all**.
@@ -2796,19 +2814,15 @@ fn crab_relist(path, buf, sizes, mtimes, pathscr, statbuf): i64 {
 
 # @public — `crab_relist` WITHOUT the thumbnail wipe: the REFRESH key's relist (0.8.7).
 #
-# ⛔⛔ EVERY THUMBNAIL DECODE IS PERMANENT, AND A REFRESH IS A KEY THE OPERATOR PRESSES FREELY. The
-# write-op relist above forgets the whole 64-slot cache because a write can make a name refer to a
-# different file. A refresh changes nothing on disk; if it also wiped the cache, the next idle tick
-# would re-decode the selected image — or every visible gallery cell — and charge it AGAIN against
-# `CRAB_THUMB_TOTAL_MAX`, which nothing refunds: **four presses of `u` on a 1024x1024 image and the
-# session never draws a thumbnail again** (found by review before it shipped, not after). So the
-# refresh keeps the cache and forgets only the preview memo, which is a 64 KiB header read with no
-# budget behind it.
+# ⛔ A REFRESH IS A KEY THE OPERATOR PRESSES FREELY. The write-op relist above forgets the whole 64-slot
+# cache because a write can make a name refer to a different file. If a refresh did the same, a gallery
+# would go blank and decode every visible picture again, one per idle tick at up to 120 ms each. So the
+# refresh keeps the cache and forgets only the preview memo, which is a 64 KiB header read. (Until 0.12.0
+# the reason was memory: no decode's could be given back.)
 # ⚠ THE TRADE, STATED: an image rewritten IN PLACE under the same path keeps its old thumbnail after
 # a refresh until that path leaves the cache, while its DIMENSIONS and EXIF lines (the memo) are
-# re-read. The other side of that trade is the whole session's thumbnails, and the cache key is a
-# path because nothing cheaper than a decode can say the bytes changed — the stat sweep that could
-# is deferred, and a refresh is exactly when it is pending.
+# re-read. The cache key is a path because nothing cheaper than a decode can say the bytes changed — the
+# stat sweep that could is deferred, and a refresh is exactly when it is pending.
 fn crab_relist_keep_thumbs(path, buf, sizes, mtimes, pathscr, statbuf): i64 {
     crab_pvc_clear();
     # ⛔ AND THE COLUMNS VIEW'S CONTEXT LISTING GOES WITH IT (0.8.8) — sited here for exactly the
@@ -3278,43 +3292,34 @@ fn crab_pv_publish_none(rs): i64 {
     return 0;
 }
 
-# ⭐⭐ THUMBNAILS (M5) — chitra decodes, crab downsamples, and the BUDGET is the whole design.
+# ⭐⭐ THUMBNAILS (M5) — chitra decodes, crab downsamples, and one decode holds one mapping.
 #
-# ⛔⛔⛔ EVERY DECODE IS PERMANENT. THIS IS THE CONSTRAINT, NOT THE BINARY SIZE. chitra 1.3.1 has
-# **30 `alloc()` call sites**, `chitra_image_free` is a **no-op** (`return 0;`), and cyrius's
-# `alloc` is a bump allocator whose only reclaim is `alloc_reset()` — which rewinds the WHOLE heap
-# and would invalidate crab's pane paths, readdir buffers, surface and client struct. So the bytes a
-# decode spends are spent for the life of the process, and a second decode of the same file spends
-# them again. Measured at 0.11.1 through `chitra_image_decode_budget`, the call crab makes, on 8-bit
-# RGB PNGs as ImageMagick writes a photo (fractal noise, 32 KB IDAT chunks), each in a fresh process:
+# ⛔⛔ A DECODE'S MEMORY GOES BACK (0.12.0). Until then chitra could only decode on cyrius's `alloc`, which
+# has no `free()`, so every picture spent ~2.2x its RGBA size for the life of the process and crab stopped
+# decoding once a session had spent 32 MB. chitra 1.4.0 takes the caller's allocator
+# (`chitra_image_decode_budget_via`), and crab gives it one mapping per decode, unmapped as soon as the
+# 64x64 picture has been made. ⇒ There is no session ceiling any more: a session can decode without end.
 #
-#   | source        | RGBA bytes | PERMANENT alloc | ratio | chitra 1.1.3 |
-#   |---------------|-----------:|----------------:|------:|-------------:|
-#   | 64x64         |     16,384 |          70,856 |  4.3x |         5.6x |
-#   | 256x256       |    262,144 |         618,536 |  2.4x |         3.1x |
-#   | 512x512       |  1,048,576 |       2,323,152 |  2.2x |         3.0x |
-#   | 1024x1024     |  4,194,304 |       9,091,816 |  2.2x |         2.9x |
-#   | 2048x2048     | 16,777,216 |      36,003,256 |  2.1x |         2.9x |
+# Measured on chitra 1.4.2 at 1024x1024 (4,194,304 bytes of RGBA), everything the decode asks for:
 #
-# ⇒ **~2.2x the RGBA size, never returned**: the RGBA output, the inflated scanlines and the joined
-# IDAT data. 1.3.1 unfilters in place, so the unfiltered copy 1.1.3 also kept is gone. The first
-# decode in a process includes ~41 KB of sankoch tables that later decodes reuse. A file manager that
-# decoded on every arrow key would exhaust a machine browsing one photo directory. Hence two budgets,
-# and neither is optional.
+#   | source                                  | bytes held | x RGBA |
+#   |-----------------------------------------|-----------:|-------:|
+#   | BMP, 24-bit                             |  4,194,480 |    1.0 |
+#   | GIF                                     |  6,116,388 |    1.5 |
+#   | JPEG 4:4:4, baseline                    |  7,374,032 |    1.8 |
+#   | PNG, 8-bit RGB, 2.1 MB file             |  9,491,657 |    2.3 |
+#   | JPEG 4:4:4, progressive                 | 13,669,680 |    3.3 |
+#   | PNG, 16-bit RGBA, interlaced            | 20,998,192 |    5.0 |
 #
-# ⛔ BUDGET 1 — PER IMAGE, AND IT IS A PRE-CHECK. `chitra_image_decode_budget` reads the DECLARED
-# dimensions out of the header and refuses before allocating anything: measured on 1.3.1, a refusal
-# costs **16 bytes**, against 36,003,256 for the 2048x2048 above decoded without a cap. That asymmetry
-# is why crab never calls bare `chitra_image_decode`.
-# ⛔ BUDGET 2 — PER SESSION, BECAUSE BUDGET 1 DOES NOT COMPOSE. A cap on one decode says nothing
-# about a hundred of them. crab measures `alloc_used()` across each decode and stops thumbnailing
-# once the cumulative spend passes `CRAB_THUMB_TOTAL_MAX`. ⚠ It reports that state rather than
-# silently showing nothing — a feature that stops working without saying so reads as a bug.
+# ⇒ The mapping is sized from the header: five times the declared RGBA, the file (a PNG joins its IDAT
+# chunks), and 1 MB for tables and rounding. A decode that wants more is refused inside chitra, so a
+# crafted file costs at most that much, and only until the call returns.
+# ⚠ ONE MAPPING, NOT ONE PER BUFFER: agnos maps in units of 2 MB and takes back address space only when the
+# newest mapping goes first, and one mapping taken and returned around each decode suits both.
 #
-# ⚠ NEITHER BUDGET WAS EVER ABOUT chitra's OLD 16 MiB INFLATE CEILING. Through 1.2.x chitra refused a
-# PNG whose scanlines inflated past 16 MiB; 1.3.0 decodes it. 4 MB of declared RGBA inflates to at
-# most ~8.4 MB even at 16 bits a channel, so crab never reached that ceiling, and its going changed
-# nothing here. The budgets stand on the table above.
+# ⛔ THE PER-IMAGE BUDGET IS STILL A PRE-CHECK. `chitra_image_decode_budget_via` reads the DECLARED
+# dimensions out of the header and refuses before it decodes anything, which is why crab never calls bare
+# `chitra_image_decode`.
 enum CrabThumb {
     # ⛔ `CRAB_THUMB_W` / `_H` / `_BYTES` AND THE `CRAB_TH_*` STATES LIVE IN `src/ui.cyr`, NOT HERE,
     # and that is the include-order rule rather than a preference. `app.cyr` includes `ui.cyr`, so
@@ -3322,14 +3327,12 @@ enum CrabThumb {
     # `render_test.cyr` and the suite include `ui.cyr` ALONE. Declaring them here compiled fine
     # through `main.cyr` and left `render_test` with six undefined symbols. **Fourth time in this
     # project.** Anything the render path touches lives at or below `ui.cyr`.
-    # ⚠ 4 MB of DECLARED RGBA ~ 1024x1024. Chosen against the table above (a ~9.1 MB permanent
-    # spend), not for roundness.
+    # ⚠ 4 MB of DECLARED RGBA ~ 1024x1024. A decode holds up to five times this while it runs, and
+    # the idle tick waits for it: 8 to 120 ms at this size, measured on the host.
     CRAB_THUMB_MAX_RGBA  = 4194304;
-    # ⚠ 32 MB of cumulative permanent spend — four of the 1024x1024 images above, or 59 of the 256x256.
-    # ⛔ NOT A GUESS AT WHAT IS SAFE, A LIMIT ON WHAT IS UNRECOVERABLE. When the allocator gains a
-    # free(), or chitra takes an arena, this constant is the first thing that should be deleted.
-    CRAB_THUMB_TOTAL_MAX = 33554432;
     CRAB_THUMB_FILE_MAX  = 4194304;        # bytes of the file crab will read to feed the decoder
+    CRAB_THUMB_SLACK     = 1048576;        # what a decode may want beyond its pixels and its file
+    CRAB_THUMB_RETRY_MS  = 2000;           # how long after "out of memory" crab asks for a picture again
 }
 
 var crab_th_buf = 0;
@@ -3337,7 +3340,124 @@ var crab_th_key = 0;
 var crab_th_file = 0;
 var crab_th_state = 0;
 var crab_th_slot = 0 - 1;
-var crab_th_spent = 0;
+var crab_th_short_at = 0;               # `clock_now_ms` at the last CRAB_TH_NO_MEM
+
+# The decode memory: one mapping, made at a decode's first allocation and handed out front to back.
+# `crab_dm_end` gives it back whole. A PNG, JPEG or GIF over the budget is refused before that first
+# allocation and maps nothing. A BMP over it can map: chitra takes the BMP's header record from this
+# allocator before it can say how large the picture is, and the whole mapping goes back after the refusal.
+# ⛔ THE FREE IS A NO-OP ON PURPOSE. chitra returns each buffer as it finishes with it; the mapping they
+# all sit in goes once, when crab has read the pixels.
+var crab_dm_blk = 0;
+var crab_dm_cap = 0;
+var crab_dm_pos = 0;
+var crab_dm_al = 0;
+var crab_dm_over = 0;                   # 1 once this decode has asked for more than its allowance
+
+fn crab_dm_alloc(state, n): i64 {
+    if (n <= 0) { return 0; }
+    if (crab_dm_blk == 0) {
+        crab_dm_blk = fl_alloc(crab_dm_cap);
+        crab_dm_pos = 0;
+        if (crab_dm_blk == 0) { return 0; }
+    }
+    if (n > (crab_dm_cap - crab_dm_pos)) { crab_dm_over = 1; return 0; }
+    var p = crab_dm_blk + crab_dm_pos;
+    crab_dm_pos = crab_dm_pos + ((n + 7) & (0 - 8));
+    return p;
+}
+fn crab_dm_realloc(state, old, oldn, n): i64 { return 0; }
+fn crab_dm_free(state, p): i64 { return 0; }
+fn crab_dm_end(): i64 {
+    if (crab_dm_blk != 0) { fl_free(crab_dm_blk); }
+    crab_dm_blk = 0;
+    return 0;
+}
+fn crab_dm_reset(state): i64 { return crab_dm_end(); }
+
+# @public — the allocator a decode of at most `cap` bytes of memory is given, or 0.
+fn crab_dm_begin(cap): i64 {
+    crab_dm_end();
+    crab_dm_over = 0;
+    crab_dm_cap = cap;
+    if (crab_dm_al == 0) {
+        crab_dm_al = allocator_new(&crab_dm_alloc, &crab_dm_realloc, &crab_dm_free, &crab_dm_reset, 0);
+    }
+    return crab_dm_al;
+}
+
+# @public — bytes of decode memory held right now. 0 between decodes.
+fn crab_dm_held(): i64 {
+    if (crab_dm_blk == 0) { return 0; }
+    return crab_dm_cap;
+}
+
+# @public — which nothing a failed decode is: the decoder's error `code`, and `over`, 1 when the picture
+# asked for more than crab's allowance.
+# ⚠ THREE DIFFERENT NOTHINGS, AND THE OPERATOR IS TOLD WHICH. Over the budget is about the file, and so is a
+# decoder error. ⛔ `CHITRA_ERR_OOM` IS TWO THINGS: a picture that wants more memory than crab gives one,
+# which is about the file too, and a system with none to give, which says nothing about it and passes.
+fn crab_thumb_refusal(code, over): i64 {
+    if (code == CHITRA_ERR_BUDGET) { return CRAB_TH_TOO_BIG; }
+    if (code != CHITRA_ERR_OOM) { return CRAB_TH_BAD; }
+    if (over == 1) { return CRAB_TH_TOO_BIG; }
+    return CRAB_TH_NO_MEM;
+}
+
+# @public — may crab ask again for a picture the system had no memory for? -> 1 when
+# `CRAB_THUMB_RETRY_MS` has passed since the last time it had none, for ANY picture: while memory stays
+# short, a gallery of refused pictures asks for one of them each time and not for all.
+fn crab_thumb_retry_due(): i64 {
+    if ((clock_now_ms() - crab_th_short_at) < CRAB_THUMB_RETRY_MS) { return 0; }
+    return 1;
+}
+
+# @public — the entry of `buf` from `first` to `last` whose picture the gallery decodes next, or -1.
+# ⛔ A PICTURE NEVER TRIED COMES FIRST. One the system had no memory for comes after them, when a retry is
+# due, and the one that has waited longest before the others: by index, one large picture at the top would
+# take every retry and the rest would never get one.
+fn crab_gal_next(dir, buf, first, last, pathscr): i64 {
+    if (buf == 0) { return 0 - 1; }
+    var again = 0 - 1;
+    var oldest = 0;
+    var i = first;
+    while (i <= last) {
+        var rec = buf + i * CRAB_REC_SZ;
+        # ⚠ `== CRAB_KIND_FILE` says what `== 0` meant. A link is not thumbnailed: the cell would draw the
+        # target's picture under the link's name.
+        if (load8(rec + CRAB_REC_TYPE) == CRAB_KIND_FILE) {
+            if (crab_is_image(rec) == 1) {
+                if (crab_fs_path(pathscr, dir, rec) >= 0) {
+                    var slot = crab_tc_find(pathscr);
+                    if (slot < 0) { return i; }
+                    if (crab_tc_state(slot) == CRAB_TH_NO_MEM) {
+                        var at = load64(crab_tc_base() + slot * CRAB_TC_SLOT + CRAB_TC_AT);
+                        if ((again < 0) || (at < oldest)) {
+                            again = i;
+                            oldest = at;
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    if (again < 0) { return 0 - 1; }
+    if (crab_thumb_retry_due() == 0) { return 0 - 1; }
+    return again;
+}
+
+# @public — the memory a decode of the `len` bytes at `buf` may use. ⚠ A header crab cannot read, or one
+# over the budget, is sized as the largest image allowed: chitra decides about both.
+fn crab_thumb_reserve(buf, len): i64 {
+    var d[CRAB_IMG_SZ];
+    var rgba = CRAB_THUMB_MAX_RGBA;
+    if (crab_img_dims(buf, len, &d) == 1) {
+        var want = load64(&d + CRAB_IMG_W) * load64(&d + CRAB_IMG_H) * 4;
+        if (want < rgba) { rgba = want; }
+    }
+    return rgba * 5 + len + CRAB_THUMB_SLACK;
+}
 
 # @public — the 64x64 BGRA thumbnail buffer. Allocated ONCE for the process.
 # @public — the 64x64 BGRA thumbnail for the entry `crab_thumb_step` was last asked about.
@@ -3388,11 +3508,13 @@ fn crab_thumb_slot_for(dir, name, pathscr): i64 {
 # on a file that cannot be read is an infinite retry that also re-opens it.
 fn crab_th_finish(st): i64 {
     crab_th_state = st;
+    if (st == CRAB_TH_NO_MEM) { crab_th_short_at = clock_now_ms(); }
     var b = crab_tc_base();
     if (b != 0) {
         if (crab_th_slot >= 0) {
             if (crab_th_slot < CRAB_TC_N) {
                 store64(b + crab_th_slot * CRAB_TC_SLOT + CRAB_TC_STATE, st);
+                store64(b + crab_th_slot * CRAB_TC_SLOT + CRAB_TC_AT, crab_th_short_at);
             }
         }
     }
@@ -3401,48 +3523,8 @@ fn crab_th_finish(st): i64 {
 
 fn crab_thumb_state(): i64 { return crab_th_state; }
 
-# @public — cumulative bytes this process has permanently spent on decodes. For the ⛔ above.
-fn crab_thumb_spent(): i64 { return crab_th_spent; }
-
-# @public — has the session's decode budget been exhausted? 1 = stop decoding.
-#
-# ⛔ LIFTED OUT AS A PREDICATE SO THE SUITE CAN ASSERT IT, which is the same answer this codebase
-# gives for `crab_readdir_stalled`, `crab_walk_cursor_for` and `crab_truncation_note`: the DECISION
-# is testable even when the situation that triggers it is not reachable from a test.
-# ⚠ AND THE LIMIT OF THAT IS STATED RATHER THAN IMPLIED. This pins the boundary arithmetic — `>=`
-# against `>`, which is the half that goes wrong quietly. It does NOT pin that `crab_thumb_step`
-# still consults it: proving that needs a test that really spends 32 MB, and a suite that allocated
-# 32 MB per run to check a guard would be a worse thing than the guard is a good one.
-# ⛔ `>=`, NOT `>`. At exactly the ceiling the budget IS spent — a decode allowed at the boundary is
-# one whose ~2.2x permanent cost lands entirely past it.
-fn crab_thumb_over_budget(spent): i64 {
-    if (spent >= CRAB_THUMB_TOTAL_MAX) { return 1; }
-    return 0;
-}
-
-# @public — may an attempt at `spent` bytes CLAIM A CACHE SLOT? 1 = yes, 0 = report and touch nothing.
-#
-# ⛔⛆ THIS IS A PREDICATE ABOUT THE CACHE, NOT ABOUT DECODING, AND THE DISTINCTION IS THE 0.8.2 BUG.
-# `crab_thumb_step` claimed a slot and only then asked whether it was allowed to decode. Slots are
-# evicted ROUND-ROBIN, so past the ceiling every image scrolled past destroyed a working thumbnail in
-# order to store a refusal where it had been. The cache emptied itself fastest at the exact moment
-# its contents became irreplaceable — no further decode can run to rebuild them.
-# ⇒ A refusal that costs a good entry is more expensive than the decode it declined to do.
-# ⭐ LIFTED OUT FOR THE SAME REASON `crab_thumb_over_budget` IS: the situation needs 32 MB of real
-# spend to reach, so the SITUATION is untestable but the DECISION does not have to be. What no test
-# can pin is that `crab_thumb_step` still calls this — the same irreducible gap named above.
-# ⚠ Today this is exactly the negation of `crab_thumb_over_budget`. It is a separate function
-# because it answers a different question, and the two would diverge the moment a reason to claim a
-# slot without decoding appeared (a queued retry, say). One name, one meaning.
-fn crab_thumb_may_claim(spent): i64 {
-    if (crab_thumb_over_budget(spent) == 1) { return 0; }
-    return 1;
-}
-
 # @public — forget the cached thumbnail. Called from `crab_relist`, beside `crab_pv_forget`, for the
 # same reason: the cache is keyed on a NAME and crab makes names refer to different files.
-# ⚠ THE SPEND IS NOT FORGOTTEN, and must not be — those bytes are still gone. Resetting the counter
-# here would turn the session budget into a per-directory one and the ceiling would never bind.
 fn crab_thumb_forget(): i64 {
     crab_th_state = CRAB_TH_NONE;
     crab_th_slot = 0 - 1;
@@ -3553,37 +3635,28 @@ fn crab_thumb_step(dir, name, pathscr): i64 {
     if (key == 0) { crab_th_state = CRAB_TH_NONE; return crab_th_state; }
     if (pathscr == 0) { crab_th_state = CRAB_TH_NONE; return crab_th_state; }
     if (crab_fs_path(pathscr, dir, name) < 0) { crab_th_state = CRAB_TH_NONE; return crab_th_state; }
-    # ⭐ THE CACHE ANSWERS FIRST — including a remembered REFUSAL, which must not be retried: a file
-    # too big to decode is still too big on the next idle tick, and re-deciding it every tick would
-    # be a spin that also re-reads the file.
+    # ⭐ THE CACHE ANSWERS FIRST — including a remembered REFUSAL: a file too big to decode is still too
+    # big on the next idle tick, and re-deciding it every tick would be a spin that also re-reads the
+    # file. ⛔ "Out of memory" is about the system and not the file, so it is asked again, in the same
+    # slot, when a retry is due.
     # ⚠ `crab_th_slot` is what `crab_thumb_pixels` reads, so the preview always shows the entry the
     # last step was ABOUT rather than whatever happened to be decoded most recently.
     var hit = crab_tc_find(pathscr);
     if (hit >= 0) {
         crab_th_slot = hit;
         crab_th_state = crab_tc_state(hit);
-        return crab_th_state;
+        if (crab_th_state != CRAB_TH_NO_MEM) { return crab_th_state; }
+        if (crab_thumb_retry_due() == 0) { return crab_th_state; }
+    } else {
+        crab_th_slot = crab_tc_claim(pathscr);
+        crab_th_state = CRAB_TH_NONE;
+        # ⛔ No memory for the cache itself: an answer could not be kept, so the file is not opened, or every
+        # tick would read and decode it again.
+        if (crab_th_slot < 0) { return crab_th_state; }
     }
     crab_strcpy_n(key, pathscr, CRAB_PATH_MAX);
-    # ⛔⛆ THE BUDGET IS CONSULTED **BEFORE** A SLOT IS CLAIMED, AND THE ORDER IS THE WHOLE FIX
-    # (0.8.2). `crab_tc_claim` evicts round-robin, so claiming first meant that once the session
-    # ceiling was crossed, every subsequent image DESTROYED A WORKING CACHED THUMBNAIL in order to
-    # store a refusal in its place. Scrolling a gallery past the ceiling emptied the cache of exactly
-    # the pictures that had already been paid for — the cache degraded fastest at the moment its
-    # contents had become irreplaceable, because no further decode can ever run to rebuild them.
-    # ⇒ Past the ceiling, report SPENT and touch nothing. A refusal that costs a good entry is more
-    # expensive than the decode it was declining to do.
-    # ⚠ `crab_th_slot` is set to -1 rather than left stale: `crab_thumb_pixels` reads it, and a stale
-    # index would hand the preview another file's pixels under this file's name.
-    if (crab_thumb_may_claim(crab_th_spent) == 0) {
-        crab_th_slot = 0 - 1;
-        crab_th_state = CRAB_TH_SPENT;
-        return crab_th_state;
-    }
-    crab_th_slot = crab_tc_claim(pathscr);
-    crab_th_state = CRAB_TH_NONE;
     var fbuf = crab_thumb_file_buf();
-    if (fbuf == 0) { return crab_th_finish(CRAB_TH_BAD); }
+    if (fbuf == 0) { return crab_th_finish(CRAB_TH_NO_MEM); }
     var fd = crab_fs_open_r(pathscr, crab_cstr_len(pathscr, CRAB_PATH_MAX));
     # ⚠ A file crab cannot open is recorded as BAD rather than left as NONE — otherwise the tick
     # retries it forever, opening a file it already knows it cannot read.
@@ -3592,27 +3665,22 @@ fn crab_thumb_step(dir, name, pathscr): i64 {
     sys_close(fd);
     if (got <= 0) { return crab_th_finish(CRAB_TH_BAD); }
     var err = crab_thumb_err_buf();
-    if (err == 0) { return crab_th_finish(CRAB_TH_BAD); }
-    # ⭐ THE PRE-CHECKED ENTRY POINT. A refusal here costs 16 bytes; the same file through
-    # `chitra_image_decode` costs its whole decode, permanently — 36 MB for a 2048x2048 photo.
-    var before = alloc_used();
-    var img = chitra_image_decode_budget(fbuf, got, CRAB_THUMB_MAX_RGBA, err);
-    crab_th_spent = crab_th_spent + (alloc_used() - before);
+    if (err == 0) { return crab_th_finish(CRAB_TH_NO_MEM); }
+    var mem = crab_dm_begin(crab_thumb_reserve(fbuf, got));
+    if (mem == 0) { return crab_th_finish(CRAB_TH_NO_MEM); }
+    var img = chitra_image_decode_budget_via(mem, fbuf, got, CRAB_THUMB_MAX_RGBA, err);
+    var st = CRAB_TH_OK;
     if (img == 0) {
-        # ⚠ TWO DIFFERENT NOTHINGS, AND THE OPERATOR IS TOLD WHICH. "too large" is a property of the
-        # file and will never change; a decoder error is a property of this build and might.
-        if (chitra_err_code(load64(err)) == CHITRA_ERR_BUDGET) { return crab_th_finish(CRAB_TH_TOO_BIG); }
-        return crab_th_finish(CRAB_TH_BAD);
+        # ⚠ There is always a record to read: with no memory for one, chitra keeps it in static storage.
+        st = crab_thumb_refusal(chitra_err_code(load64(err)), crab_dm_over);
     }
-    var iw = chitra_image_width(img);
-    var ih = chitra_image_height(img);
-    if (crab_thumb_scale(chitra_image_pixels(img), iw, ih) == 0) { return crab_th_finish(CRAB_TH_BAD); }
-    # ⚠ CALLED FOR FORM, NOT FOR EFFECT — `chitra_image_free` is a no-op through 1.3.1 and reclaims
-    # exactly 0 bytes. It is called anyway so that the day it does something, crab
-    # already does the right thing; the ⛔ at the top of this section is what stops anyone reading
-    # this line as a reason to believe the memory came back.
-    chitra_image_free(img);
-    return crab_th_finish(CRAB_TH_OK);
+    elif (crab_thumb_scale(chitra_image_pixels(img), chitra_image_width(img), chitra_image_height(img)) == 0) {
+        st = CRAB_TH_BAD;
+    }
+    # ⛔ THE IMAGE LIVES IN THE MAPPING, SO THIS IS ITS FREE, and it is the only one: every path above comes
+    # through here.
+    crab_dm_end();
+    return crab_th_finish(st);
 }
 
 var crab_th_err = 0;
@@ -3723,8 +3791,8 @@ enum CrabOp {
     # ⭐⭐ THE WALK'S STATE (M4 recursion). An EXPLICIT stack, not language recursion: a recursive
     # function would blow the ring-3 stack on a deep tree AND could not be paused mid-way, which is
     # the whole requirement — a tree operation must yield to the idle tick like everything else.
-    # ⚠ A SLOT HOLDS NO PATH. `sys_readdir_at` is path-based, not fd-based, so there is no directory
-    # handle to retain: a level is a resume cursor plus the two path lengths a pop truncates back to.
+    # ⚠ A SLOT HOLDS NO PATH AND NO FD. A batch opens its directory and closes it again, so a level is
+    # a resume cursor plus the two path lengths a pop truncates back to.
     # The naive design — one entry buffer per level — is a whole pane buffer PER LEVEL against a bump
     # allocator that never frees. 32 bytes is what makes this one static allocation.
     CRAB_OP_SROOT  = 624;    # + CRAB_PATH_MAX — the tree's source root, immutable for the run
@@ -4199,24 +4267,19 @@ fn crab_copy_step(): i64 {
 #
 # ⛔⛔ A DELETE MUTATES THE DIRECTORY IT IS READING, AND THAT IS WHY IT CANNOT CARRY A CURSOR.
 # `ext2_dir_remove` coalesces a removed entry into its PREDECESSOR by extending that record's
-# `rec_len`. `readdir_at` parks its cursor on the record it did not take and resumes by reading a
-# header at that offset — which, after a coalesce, is now INTERIOR to the predecessor's extended
-# record. So the kernel parses a record header out of the middle of a FILENAME.
-# ⛔ AND THE TWO GUARDS DO NOT SAVE IT. The 4-byte alignment check passes, because a valid record
-# start stays 4-aligned; and `ext2_dirent_valid` is satisfied by ordinary filename bytes. The failure
-# is not a crash and not an empty listing — it is a FABRICATED ENTRY NAME handed to `unlink`, and a
-# fabricated name that happens to match a real sibling deletes the wrong file.
-# ⇒ A delete re-reads from 0 every step. It costs one extra `readdir_at` per step and it is the
-# difference between correct and catastrophic.
-# ⚠ A predicate rather than an inline branch, for the same reason `crab_readdir_stalled` is one: the
-# walk it protects is agnos-shaped and the rule is what a host test can actually assert.
+# `rec_len`, so a saved position can end up INTERIOR to the predecessor's extended record. An agnos
+# before 1.57.18 then parsed a record header out of the middle of a FILENAME: a FABRICATED ENTRY NAME
+# handed to `unlink`, and one that happens to match a real sibling deletes the wrong file. Since 1.57.18
+# the kernel moves such a position to the next record, which can pass over an entry instead.
+# ⇒ A delete re-reads from 0 every step. It costs one extra read per step and it is the difference
+# between correct and catastrophic.
+# ⚠ A predicate rather than an inline branch: the rule is what a host test can actually assert.
 fn crab_walk_cursor_for(kind, saved): i64 {
     if (kind == CRAB_OP_DTREE) { return 0; }
     return saved;
 }
 
-# ⚠ One shared batch buffer for the whole walk — never one per level. 64 records = 4 KB, the same
-# shape as `crab_readdir_into`'s counting scratch and one ext2 block.
+# ⚠ One shared batch buffer for the whole walk — never one per level.
 var crab_wbuf = 0;
 var crab_wraw = 0;
 
@@ -4226,79 +4289,97 @@ fn crab_walk_buf(): i64 {
 }
 
 fn crab_walk_raw(): i64 {
-    if (crab_wraw == 0) { crab_wraw = alloc(CRAB_COPY_CHUNK); }
+    if (crab_wraw == 0) { crab_wraw = alloc(CRAB_READDIR_BATCH * CRAB_DIRENT_MIN); }
     return crab_wraw;
 }
 
-# @public — read up to `max` entries of the directory at `path` into `buf` as crab records,
-# resuming from `*curptr` (0 = the top) and writing the next cursor back. -> the count, or negative.
-# `*curptr` becomes -1 when the directory is exhausted.
-#
-# ⭐⭐ THIS EXISTS SO THE WALK CAN BE TESTED, AND THAT IS NOT A SIDE BENEFIT. `crab_readdir_into` is
-# agnos-only — its whole body sits inside `#ifdef CYRIUS_TARGET_AGNOS` and yields 0 on the host — so
-# a tree walk built on it would have been another `#101`-shaped blind spot, in the most destructive
-# code in the app. Linux's `getdents64` carries `d_off`, a seek cookie with EXACTLY `#101`'s
-# semantics, so the same state machine runs for real against real directories in `tests/crab.tcyr`.
-# ⚠ `.` and `..` are skipped on both targets. They consume batch space and never become records —
-# a walk that descended into `..` would leave the tree immediately.
-fn crab_walk_readdir(path, plen, buf, max, curptr): i64 {
-    #ifdef CYRIUS_TARGET_AGNOS
-    # ⛔ THE WALK STILL READS KERNEL RECORDS, WHICH CUT A NAME AT 62 BYTES. It holds no fd between steps
-    # and `lseek#58` refuses a directory, so `#29` cannot resume here; one fd per level would run out
-    # of the 32 long before the 127 levels a tree can reach. A tree holding a longer name stops at it.
-    var kraw = crab_walk_raw();
-    if (kraw == 0) { return 0 - 1; }
-    if ((max * CRAB_KREC_SZ) > CRAB_COPY_CHUNK) { max = CRAB_COPY_CHUNK / CRAB_KREC_SZ; }
-    var k = sys_readdir_at(path, kraw, max, curptr);
-    if (k <= 0) { return k; }
-    return crab_krecs_widen(kraw, k, buf);
-    #else
-    var fd = sys_open(path, O_RDONLY, 0);
-    if (fd < 0) { return 0 - 1; }
-    var start = load64(curptr);
-    if (start < 0) { sys_close(fd); return 0; }
-    if (start > 0) { xlseek(fd, start, 0); }   # portable in every syscall peer
-    var raw = crab_walk_raw();
-    if (raw == 0) { sys_close(fd); return 0 - 1; }
-    var got = sys_getdents64(fd, raw, CRAB_COPY_CHUNK);
-    if (got < 0) { sys_close(fd); return 0 - 1; }
-    if (got == 0) { store64(curptr, 0 - 1); sys_close(fd); return 0; }
-    var n = 0;
+# The four things the walk's read does differently on the two targets: open a directory, read a
+# batch of its records, take them, and move in it. The read itself is one function over them, so the
+# state machine the suite drives against real directories is the one agnos runs.
+#ifdef CYRIUS_TARGET_AGNOS
+enum CrabDirent { CRAB_DIRENT_MIN = 16; }        # 8 bytes and a one-byte name, rounded up to 8
+fn crab_walk_open(path, plen): i64 { return sys_open(path, plen, AO_RDONLY | AO_DIRECTORY); }
+fn crab_walk_dents(fd, raw, cap): i64 { return sys_getdents(fd, raw, cap); }
+fn crab_walk_take(raw, got, buf, cap): i64 { return crab_dirents_take(raw, got, buf, 0, cap); }
+fn crab_walk_seek(fd, off, whence): i64 { return sys_lseek(fd, off, whence); }
+#else
+enum CrabDirent { CRAB_DIRENT_MIN = 24; }        # 19 bytes, a one-byte name and its NUL, rounded up to 8
+fn crab_walk_open(path, plen): i64 { return sys_open(path, O_RDONLY, 0); }
+fn crab_walk_dents(fd, raw, cap): i64 { return sys_getdents64(fd, raw, cap); }
+# struct linux_dirent64: u64 d_ino; s64 d_off; u16 d_reclen @+16; u8 d_type @+18; name @+19. DT_DIR is 4.
+# ⛔ -1 for a name longer than a record holds, which some Linux filesystems allow: passing over it would
+# end a copy as done with that file missing.
+fn crab_walk_take(raw, got, buf, cap): i64 {
+    var total = 0;
     var off = 0;
-    var lastoff = start;
     while (off < got) {
-        # struct linux_dirent64: u64 d_ino; s64 d_off; u16 d_reclen @+16; u8 d_type @+18; name @+19
-        var reclen = load8(raw + off + 16) | (load8(raw + off + 17) << 8);
-        if (reclen <= 0) { off = got; }
-        else {
-            if (n >= max) { off = got; }
-            else {
-                var dt = load8(raw + off + 18);
-                var nm = raw + off + 19;
-                var skip = 0;
-                if (load8(nm) == 46) {
-                    if (load8(nm + 1) == 0) { skip = 1; }
-                    if (load8(nm + 1) == 46) { if (load8(nm + 2) == 0) { skip = 1; } }
-                }
-                lastoff = load64(raw + off + 8);
-                if (skip == 0) {
-                    var rec = buf + n * CRAB_REC_SZ;
-                    var i = 0;
-                    while (i < CRAB_REC_SZ) { store8(rec + i, 0); i = i + 1; }
-                    # ⚠ Cut where the kernel cuts, so the suite can see what agnos sees.
-                    crab_strcpy_n(rec, nm, CRAB_KREC_NAME_CHARS + 1);
-                    # ⚠ DT_DIR is 4 on Linux; crab's record uses 1 = directory, matching agnos.
-                    if (dt == 4) { store8(rec + CRAB_REC_TYPE, 1); }
-                    n = n + 1;
-                }
-                off = off + reclen;
-            }
+        var d = raw + off;
+        var reclen = load8(d + 16) | (load8(d + 17) << 8);
+        var nlen = crab_cstr_len(d + 19, CRAB_NAME_MAX);
+        if ((nlen < 0) || (reclen == 0)) { return 0 - 1; }
+        var isdir = 0;
+        if (load8(d + 18) == 4) { isdir = 1; }
+        total = crab_dirent_put(buf, total, cap, d + 19, nlen, isdir);
+        off = off + reclen;
+    }
+    return total;
+}
+# ⭐ THE HOST CAN STAND IN FOR AN OLDER KERNEL. An agnos before 1.57.18 answers -1 to every seek on a
+# directory and Linux never does, so what the walk does about it was out of the suite's reach: a copy that
+# took the first batch for the whole folder would have passed. Only the suite sets this.
+var crab_walk_noseek = 0;
+fn crab_walk_seek(fd, off, whence): i64 {
+    if (crab_walk_noseek == 1) { return 0 - 1; }
+    return sys_lseek(fd, off, whence);
+}
+#endif
+
+# @public — read the next batch of the directory at `path` into `buf`, which holds `CRAB_READDIR_BATCH`
+# records, resuming from `*curptr` (0 = the top) and writing the next position back. -> the count, or -1.
+# `*curptr` becomes -1 when the directory is exhausted, and `CRAB_WALK_NOPOS` when there is more and the
+# kernel gives no position to come back to. `.` and `..` are never records.
+#
+# ⭐⭐ IT RUNS ON BOTH TARGETS, AND THAT IS NOT A SIDE BENEFIT. `crab_readdir_into` is agnos-only and
+# yields 0 on the host, so a walk built on it would hide the most destructive code in the app from
+# `tests/crab.tcyr`.
+# ⭐⭐ THROUGH `getdents`, SO EVERY NAME IS WHOLE (0.12.0). Until then agnos gave the walk `#101`'s
+# records, which cut a name at 62 bytes. No fd stays open between batches: a tree may be 127 levels deep
+# and a process has 32 fds. The position is `lseek`'s cookie, good for a later open of the same directory.
+# ⛔ THE BYTES READ ARE BOUNDED BY THE ROWS IN `buf`. The position moves past every record the kernel
+# returned, so a record `buf` had no row for would never be seen again.
+const CRAB_WALK_NOPOS = 0 - 2;
+
+fn crab_walk_readdir(path, plen, buf, curptr): i64 {
+    var start = load64(curptr);
+    if (start == 0 - 1) { return 0; }
+    if (start < 0) { return 0 - 1; }
+    var raw = crab_walk_raw();
+    if (raw == 0) { return 0 - 1; }
+    var fd = crab_walk_open(path, plen);
+    if (fd < 0) { return 0 - 1; }
+    # ⚠ Only a resume seeks: an agnos before 1.57.18 cannot seek a directory, and a delete never resumes.
+    if (start > 0) {
+        if (crab_walk_seek(fd, start, 0) < 0) { sys_close(fd); return 0 - 1; }
+    }
+    var cap = CRAB_READDIR_BATCH * CRAB_DIRENT_MIN;
+    var got = crab_walk_dents(fd, raw, cap);
+    if (got < 0) { sys_close(fd); return 0 - 1; }
+    var n = 0;
+    var next = 0 - 1;
+    if (got > 0) {
+        n = crab_walk_take(raw, got, buf, CRAB_READDIR_BATCH);
+        if (n < 0) { sys_close(fd); return 0 - 1; }
+        next = crab_walk_seek(fd, 0, 1);
+        # ⛔ NO POSITION IS NOT THE END. That agnos answers -1 here too, and storing it as "exhausted" would
+        # copy the first batch and call the folder done. So ask whether there is more.
+        if (next < 0) {
+            next = 0 - 1;
+            if (crab_walk_dents(fd, raw, cap) != 0) { next = CRAB_WALK_NOPOS; }
         }
     }
-    store64(curptr, lastoff);
+    store64(curptr, next);
     sys_close(fd);
     return n;
-    #endif
 }
 
 # Close both descriptors WITHOUT ending the operation. Split out of `crab_op_release` for the walk:
@@ -4604,8 +4685,10 @@ fn crab_walk_step(): i64 {
         # Refill this level's batch from its saved cursor (a delete always from 0).
         var cbox[8];
         store64(&cbox, crab_walk_cursor_for(kind, load64(slot + CRAB_WS_CUR)));
-        var n = crab_walk_readdir(r + CRAB_OP_CURS, slen, wbuf, CRAB_READDIR_BATCH, &cbox);
+        var n = crab_walk_readdir(r + CRAB_OP_CURS, slen, wbuf, &cbox);
         if (n < 0) { return crab_walk_stop(r, CRAB_FS_ESYS); }
+        # ⛔ A COPY THAT COULD NOT REACH THE SECOND BATCH STOPS BEFORE THE FIRST. A delete needs no position.
+        if ((kind == CRAB_OP_CTREE) && (load64(&cbox) == CRAB_WALK_NOPOS)) { return crab_walk_stop(r, CRAB_FS_ESYS); }
         var idx = load64(slot + CRAB_WS_IDX);
         # ⚠ A DELETE'S INDEX IS ALWAYS 0. It re-reads from the top and the entries it already removed
         # are gone, so the first record is always the next one to remove. Carrying an index would
