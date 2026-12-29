@@ -2,6 +2,50 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.1] — 2026-12-29 — the window comes from cylander
+
+> The commit, the tag and the push are the operator's.
+
+crab had a setu client of its own: it made the shared buffer, sent the messages, answered a new size and kept track of
+Shift. [cylander](https://github.com/MacCracken/cylander) does all of that for every application now, and
+`src/window.cyr`, 90 lines, is what crab adds to it. What crab draws has not changed: the 640x220 dump of `render_test`
+is byte-identical to 0.12.0's.
+
+### What an operator sees
+
+- **A window that is maximized where the system has no buffer that large gets a larger one all the same**, of the same shape,
+  and the desktop shows it in the window's corner. crab used to stay at its old size. agnos without the memory of a graphics
+  card, as under QEMU, gives a program 2 MB at most.
+- **A frame the desktop has no buffer for at the moment is shown as soon as there is one.** It was lost until the next key
+  or press.
+- **Shift is let go of when another window takes the keyboard**, and so is a held arrow key. The release goes to the other
+  window, so crab went on typing capitals, or moving the selection, until the key was pressed in it again.
+- **When there is no window, crab says why**: `crab: no window -- a window opens on the aethersafha desktop, and that has to
+  start the program`. It said `crab: setu connect failed`, whatever had happened.
+
+### Changed
+
+- **cylander 0.2.1 is a dependency, and takhti 0.1.0 with it**, the clipboard that cylander calls. setu 0.9.2 → 0.10.0,
+  dhancha 0.13.0 → 0.14.0. crab does not copy or paste text yet.
+- **Every frame is attached and committed.** crab wrote into one buffer that the desktop read again and again, and told it
+  only of a new size. The desktop hears of each frame now, as from every other application.
+- **crab still asks for a premultiplied surface**, with cylander's `CYL_PREMULTIPLIED`, which was made for it.
+- **Removed**: `crab_surface_flags`, `crab_surface_refit`, and the Shift latch (`crab_shift_track`, `_bit`, `_mask_now`,
+  `_clear`), which cylander keeps.
+- Linux under `CYRIUS_DCE=1` 296,248 → **350,216 B**, agnos 568,040 → **601,104 B**. The Linux one carries cylander's
+  Wayland half. crab does not open that window: it lists no folders on Linux.
+
+### Tests
+
+`tests/window.tcyr` is new, 127 assertions: the window over a real setu connection, with the test as the desktop. It has the
+surface's flags, a frame compared to the byte, the order of events, Shift with both keys, one size for a whole drag, a frame
+without a buffer, and the desktop's end. `tests/crab.tcyr` is 2,590 (2,637 with what moved there), `tests/hardening.tcyr` 330,
+render_test 55.
+
+Under QEMU on agnos 1.59.0 with aethersafha 0.18.7, agnos's own checks for Shift, the pointer, the buttons, the font and a new size
+pass; crab took the maximized size, which 0.12.0 refused there. Not checked: dragging between the panes, whose second half
+those checks could not measure on this machine, the grid of columns, and hardware.
+
 ## [0.12.0] — 2026-12-26 — whole names in folders, thumbnails that give their memory back, `--version`, and cyrius 6.7.24
 
 > The commit, the tag and the push are the operator's.

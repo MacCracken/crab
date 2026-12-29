@@ -1,0 +1,235 @@
+# tests/window.tcyr — crab's window over a real setu connection, HOST.
+#
+# `src/window.cyr` is where the desktop's messages become crab's events and crab's frames go out. The desktop here is
+# this same process at the other end of the socket: `setu_listen`, a client, `setu_accept`. ⚠ So nothing here may wait
+# for an answer that has not been sent yet: the surface's id is put on the wire before the first frame.
+#
+# ⚠ cylander tests that a hung or hostile desktop is survived. What is tested here is what crab makes of its events.
+include "src/app.cyr"
+
+var TW_PATH = "build/crab-window-test.sock";
+var tw_win = 0;
+var tw_desk = 0 - 1;                  # the desktop's end
+var tw_msg = 0;
+
+# A window of `w` by `h` on a desktop of our own. The desktop has already answered the CREATE_SURFACE to come.
+fn tw_open(w, h): i64 {
+    sys_unlink(TW_PATH);
+    var l = setu_listen(TW_PATH);
+    var c = setu_client_connect(TW_PATH);
+    tw_desk = setu_accept(l);
+    sys_close(l);
+    sys_unlink(TW_PATH);
+    assert(c != 0, "a client connected");
+    setu_send(tw_desk, setu_surface_created(7));
+    tw_win = crab_win_is(cyl_open_over(CYL_SETU, c, "crab", "crab", w, h, 0, 0, crab_win_flags()));
+    return tw_win;
+}
+
+# The next message crab has sent, or -1 when there is none.
+fn tw_heard(): i64 {
+    if (fd_wait_ready(tw_desk, 0, 0) != 1) { return 0 - 1; }
+    if (setu_read_msg(tw_desk, tw_msg) < 0) { return 0 - 1; }
+    return setu_msg_kind(tw_msg);
+}
+
+# The next event is of `kind` with `a` and `b`.
+fn tw_is(kind, a, b, what): i64 {
+    var ev = crab_win_poll(tw_win);
+    assert(ev > 0, what);
+    if (ev <= 0) { return 0; }
+    assert_eq(dh_event_kind(ev), kind, what);
+    assert_eq(dh_event_a(ev), a, what);
+    return assert_eq(dh_event_b(ev), b, what);
+}
+
+fn tw_key(usage, down): i64 { return setu_send(tw_desk, setu_input_key(7, usage, down)); }
+
+# The character that key `usage` types now, after everything on the wire has been taken.
+fn tw_types(usage): i64 {
+    while (crab_win_poll(tw_win) > 0) {}
+    tw_key(usage, 1);
+    crab_win_poll(tw_win);
+    var ch = crab_key_char(usage, crab_shift_held());
+    tw_key(usage, 0);
+    crab_win_poll(tw_win);
+    return ch;
+}
+
+fn t_open(): i64 {
+    test_group("window — no desktop");
+    # On a socket nobody listens on, so that a desktop which is running is never reached from here.
+    assert_eq(cyl_open_over(CYL_SETU, setu_client_connect("build/no-desktop.sock"), "crab", "crab", 380, 220, 0, 0,
+        crab_win_flags()), 0, "a client that did not connect gives no window");
+    assert(strlen(cyl_error_text()) > 0, "...and there is a reason to print");
+
+    test_group("window — the first frame");
+    assert(tw_open(380, 220) != 0, "a window opened");
+    var surf = dh_surface_new(380, 220);
+    var sds = dh_surface_render(surf, 0);
+    assert_eq(crab_win_present(tw_win, sds), 0, "the first frame went out");
+    assert_eq(tw_heard(), SETU_CREATE_SURFACE, "the desktop is asked for a surface");
+    assert_eq(setu_msg_arg(tw_msg, 0), 380, "...of crab's width");
+    assert_eq(setu_msg_arg(tw_msg, 1), 220, "...and height");
+    # ⭐ AE-6. The pixels that make it true are asserted in tests/crab.tcyr, over the production render.
+    assert_eq(setu_msg_arg(tw_msg, 2) & SETU_SURF_PREMULTIPLIED, SETU_SURF_PREMULTIPLIED,
+      "⭐ it is declared premultiplied, unconditionally");
+    # ⛔ `crab_key_acts` acts on 1. Without releases a press would be 0, and crab would answer no key at all.
+    assert_eq(setu_msg_arg(tw_msg, 2) & SETU_SURF_FULL_KEYS, SETU_SURF_FULL_KEYS, "...and wants releases too");
+    # ⛔ With the clipboard a held Ctrl is told of beside the press, and Ctrl+C would be a `c`, which copies files.
+    assert_eq(setu_msg_arg(tw_msg, 2) & SETU_SURF_CLIPBOARD, 0, "...and no key while Ctrl is held");
+    assert_eq(tw_heard(), SETU_ATTACH, "then the frame's buffer");
+    assert_eq(setu_msg_arg(tw_msg, 1), 380, "...of the surface's width");
+    var got = alloc(4 * 380 * 220);
+    assert_eq(setu_buf_read(setu_msg_arg(tw_msg, 5), got, 4 * 380 * 220), 0, "...which the desktop can read");
+    assert_eq(memeq(got, sd_surface_pixels(sds), 4 * 380 * 220), 1, "⭐ and which is the frame crab drew, to the byte");
+    assert_eq(tw_heard(), SETU_COMMIT, "then the commit");
+    assert_eq(tw_heard(), 0 - 1, "and nothing else");
+    return surf;
+}
+
+fn t_events(): i64 {
+    test_group("window — events in dhancha's shape");
+    assert_eq(crab_win_poll(tw_win), 0, "a silent desktop is no event");
+    var used = alloc_used();
+    var i = 0;
+    while (i < 100) { crab_win_poll(tw_win); i = i + 1; }
+    assert_eq(alloc_used() - used, 0, "⛔ and polling it costs the heap nothing");
+
+    tw_key(0x51, 1);
+    tw_is(FOCUS, 1, 0, "a first key says that the window has the keyboard, where no message did");
+    tw_is(KEY, 0x51, 1, "a press is KEY with 1");
+    tw_key(0x51, 0);
+    tw_is(KEY, 0x51, 0, "a release is KEY with 0");
+    # cylander repeats a held key where it is not told to leave that to the program.
+    tw_key(0x51, 1);
+    tw_is(KEY, 0x51, 1, "a key is held");
+    sleep_ms(450);
+    assert_eq(crab_win_poll(tw_win), 0, "⛔ and gives no repeats: crab makes its own, by its own rules");
+    tw_key(0x51, 0);
+    tw_is(KEY, 0x51, 0, "...and is let go");
+
+    setu_send(tw_desk, setu_input_ptr_move(7, 40, 30));
+    setu_send(tw_desk, setu_input_ptr_btn(7, 1, 1));
+    setu_send(tw_desk, setu_input_ptr_move(7, 41, 33));
+    setu_send(tw_desk, setu_input_ptr_btn(7, 1, 0));
+    setu_send(tw_desk, setu_input_ptr_btn(7, 2, 1));
+    tw_is(POINTER_MOVE, 40, 30, "the pointer is where it was sent");
+    tw_is(POINTER_BTN, CRAB_BTN_LEFT, 1, "the left button is crab's left");
+    tw_is(POINTER_MOVE, 41, 33, "⛔ a motion after a press stays after it");
+    tw_is(POINTER_BTN, CRAB_BTN_LEFT, 0, "...and before the release");
+    tw_is(POINTER_BTN, CRAB_BTN_RIGHT, 1, "the right button is crab's right");
+    setu_send(tw_desk, setu_input_ptr_scroll(7, 2));
+    tw_is(POINTER_SCROLL, 2, 0, "two detents up are 2");
+    setu_send(tw_desk, setu_input_ptr_scroll(7, 0 - 3));
+    tw_is(POINTER_SCROLL, 0 - 3, 0, "three down are -3");
+    setu_send(tw_desk, setu_input_focus(7, 0));
+    tw_is(FOCUS, 0, 0, "the keyboard went elsewhere");
+    setu_send(tw_desk, setu_input_focus(7, 1));
+    return tw_is(FOCUS, 1, 0, "...and is back");
+}
+
+fn t_shift(): i64 {
+    test_group("window — Shift");
+    assert_eq(tw_types(0x04), 97, "'a' types 'a'");
+    tw_key(0xE1, 1);
+    assert_eq(tw_types(0x04), 65, "with the left Shift 'A'");
+    # ⛔ THE SEQUENCE A SINGLE FLAG GETS WRONG: the operator is still holding a Shift key.
+    tw_key(0xE5, 1);
+    tw_key(0xE1, 0);
+    assert_eq(tw_types(0x04), 65, "⛔ letting go of one Shift while the other is down stays shifted");
+    tw_key(0xE5, 0);
+    assert_eq(tw_types(0x04), 97, "...and letting go of both ends it");
+    tw_key(0xE1, 1);
+    tw_key(0xE5, 0);                                         # a release of what was never pressed
+    assert_eq(tw_types(0x04), 65, "a stray release leaves the one that is held");
+    tw_key(0xE0, 0);
+    assert_eq(tw_types(0x04), 65, "...and so does another modifier's");
+    # ⭐ The release goes to the window that has the keyboard then.
+    setu_send(tw_desk, setu_input_focus(7, 0));
+    setu_send(tw_desk, setu_input_focus(7, 1));
+    return assert_eq(tw_types(0x04), 97, "⭐ a Shift that was down when the keyboard left is not held after it");
+}
+
+fn t_resize(surf): i64 {
+    test_group("window — a new size");
+    # P(-1) H11: a dragged edge asks for a size with every step.
+    setu_send(tw_desk, setu_configure(7, 400, 300, 0));
+    setu_send(tw_desk, setu_configure(7, 500, 350, 0));
+    setu_send(tw_desk, setu_configure(7, 640, 400, 0));
+    tw_key(0x52, 1);
+    tw_is(KEY, 0x52, 1, "what was typed meanwhile comes first");
+    tw_is(WINDOW_CONFIGURE, 640, 400, "⭐ then one size, the last that was asked for");
+    assert_eq(crab_win_poll(tw_win), 0, "...and no other");
+    assert_eq(cyl_width(tw_win), 380, "⛔ an ask changes nothing");
+    assert_eq(crab_win_resize(tw_win, surf), 0, "it is taken");
+    assert_eq(cyl_width(tw_win), 640, "the window has the width");
+    assert_eq(cyl_height(tw_win), 400, "...and the height");
+    assert_eq(dh_surface_width(surf), 640, "...and so has the surface that is drawn");
+    assert_eq(dh_surface_height(surf), 400, "...both ways");
+    var sds = dh_surface_render(surf, 0);
+    assert_eq(crab_win_present(tw_win, sds), 0, "a frame of the new size goes out");
+    assert_eq(tw_heard(), SETU_ATTACH, "the desktop is told of its buffer");
+    assert_eq(setu_msg_arg(tw_msg, 1), 640, "...with the new width");
+    assert_eq(setu_msg_arg(tw_msg, 2), 400, "...and height");
+    var got = alloc(4 * 640 * 400);
+    assert_eq(setu_buf_read(setu_msg_arg(tw_msg, 5), got, 4 * 640 * 400), 0, "...and can read all of it");
+    assert_eq(tw_heard(), SETU_COMMIT, "then the commit");
+    setu_send(tw_desk, setu_configure(7, 640, 400, 0));
+    return assert_eq(crab_win_poll(tw_win), 0, "the size it has already is no event");
+}
+
+# ⛔ A frame there is no buffer for is owed and not lost: with no input to follow, nothing else would draw it again.
+fn t_owed(surf): i64 {
+    test_group("window — a frame the desktop has no buffer for");
+    setu_send(tw_desk, setu_configure(7, 300, 200, 0));
+    tw_is(WINDOW_CONFIGURE, 300, 200, "a new size is asked for");
+    assert_eq(crab_win_resize(tw_win, surf), 0, "...and taken");
+    # Every name setu would try is taken, so it can make none.
+    var next = setu_buf_create(16);
+    assert(next > 0, "fixture: the next buffer's number");
+    var name = alloc(64);
+    var i = 1;
+    while (i <= SETU_BUF_CREATE_TRIES) {
+        setu_buf_path(next + i, name);
+        sys_close(sys_open(name, O_WRONLY | O_CREAT | O_TRUNC, 0x180));
+        i = i + 1;
+    }
+    assert_eq(crab_win_present(tw_win, dh_surface_render(surf, 0)), 0, "presenting it is no failure");
+    assert_eq(tw_heard(), 0 - 1, "...and nothing was sent");
+    i = 1;
+    while (i <= SETU_BUF_CREATE_TRIES) { setu_buf_close(next + i); i = i + 1; }
+    setu_buf_close(next);
+    sleep_ms(CYL_AGAIN_MS + 10);
+    assert_eq(crab_win_poll(tw_win), 0, "polling says nothing of it");
+    assert_eq(tw_heard(), SETU_ATTACH, "⭐ and has offered the frame again");
+    assert_eq(setu_msg_arg(tw_msg, 1), 300, "...at its size");
+    return assert_eq(tw_heard(), SETU_COMMIT, "...whole");
+}
+
+fn t_end(): i64 {
+    test_group("window — the end");
+    setu_send(tw_desk, setu_close(7));
+    tw_is(WINDOW_CLOSE, 0, 0, "the desktop closed the window");
+    tw_key(0x52, 1);
+    sys_close(tw_desk);
+    tw_is(KEY, 0x52, 1, "what was sent before the end is handed out");
+    assert_eq(crab_win_poll(tw_win), 0 - 6, "⛔ then the desktop is gone");
+    assert_eq(crab_win_poll(tw_win), 0 - 6, "...and stays gone");
+    return cyl_close(tw_win);
+}
+
+fn main(): i64 {
+    alloc_init();
+    tw_msg = setu_msg_new();
+    var surf = t_open();
+    t_events();
+    t_shift();
+    t_resize(surf);
+    t_owed(surf);
+    t_end();
+    return assert_summary();
+}
+
+fn _entry(): i64 { var rc = main(); syscall(SYS_EXIT, rc); return 0; }
+_entry();

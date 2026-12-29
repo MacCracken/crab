@@ -1,7 +1,26 @@
-# Handoff — **0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
+# Handoff — **0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-12-26. `VERSION` reads 0.12.0 and the CHANGELOG header agrees.** ⛔ commit/tag/push are the operator's;
-> re-run `git describe --tags` and `git log --oneline -3` before restating this.
+> ⭐⭐ **2026-12-29. `VERSION` reads 0.12.1 and the CHANGELOG header agrees.** The commit, the tag and the push are the operator's.
+>
+> ## 0.12.1 — the window comes from cylander
+>
+> ⛔ **What changed underneath you:**
+> - **crab makes no shared buffer and sends no setu message.** `src/window.cyr` opens the window with cylander and turns its
+>   events into dhancha's; `src/main.cyr` has the frame loop and nothing of the transport. `crab_surface_flags`,
+>   `crab_surface_refit` and the Shift latch are gone.
+> - **Every frame is attached and committed.** crab used to write into one buffer that the desktop read whenever it liked.
+> - **Shift is `crab_shift_held`**, from the modifiers that come with each event. ⛔ `CYL_NO_REPEAT` stays set: the repeat is
+>   crab's own, on its idle tick.
+> - **Losing the keyboard clears the held key.** Its release goes to the other window.
+> - **The size is what cylander has, not what was asked for.** Without a graphics card's memory agnos gives a program 2 MB, and
+>   a larger window gets a smaller picture of its shape in its corner. The old code stayed at its old size.
+> - ⛔ **`cylander` >= 0.2.1.** 0.2.0 has no `CYL_PREMULTIPLIED`, and it drops a close and a size with `cyl_forget`.
+> - **A manifest `path` is read only with `CYRIUS_LOCAL=cylander`**, and is commented out in a commit.
+>
+> ⚠ **On Linux crab still opens no Wayland window**, though cylander has one: it asks for `CYL_SETU`, because it lists no
+> folders there. That is a feature of its own.
+
+> **2026-12-26, 0.12.0.** ⛔ Re-run `git describe --tags` and `git log --oneline -3` before saying what is tagged.
 >
 > ## 0.12.0 — whole names in folders, and memory that comes back
 >

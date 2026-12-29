@@ -36,9 +36,8 @@ an idle-pane / `crab --about` deadpan roll-call, *"Bueller?… Bueller?…"* —
 crab is another **view onto the sovereign memory layer**, not app-with-its-own-AI:
 
 - **Dual-pane GUI** on the native desktop stack — `dhancha` (toolkit: widgets,
-  flexbox layout, events) drawing via `sadish` (2D vector), presented through
-  `setu` to the `aethersafha` compositor. Same seam `puka` (the terminal) uses —
-  crab is another resident, not new plumbing.
+  flexbox layout, events) drawing via `sadish` (2D vector), in a window of
+  `cylander`'s on the `aethersafha` desktop, which it reaches over `setu`.
   > ⛔ **Corrected 2026-08-03 — "the seam puka PROVED" is withdrawn, and the TCP transport is
   > RETIRED.** Two separate things, kept separate:
   > - **The withdrawal.** setu's transport was TCP on loopback:7700. **Before `net_src_for`
@@ -125,9 +124,8 @@ still marked with `~`. ⚠ **Columns that do not fit are dropped, not squeezed**
 second pane leaves entirely in favour of an A/B switcher — both thresholds derived from what a pane
 can honestly show rather than copied from a mockup. The **status line** carries the active
 selection's name, size and modified date. ⛔ **Dotfiles are never hidden**, deliberately: hiding them
-is only safe where there is a way to reveal them, and crab has no such affordance. crab connects to the
-`aethersafha` compositor through `setu` and
-presents on a real agnos kernel, observed under QEMU at `-smp 4`.
+is only safe where there is a way to reveal them, and crab has no such affordance. crab opens its window on the
+`aethersafha` desktop through `cylander` and presents on a real agnos kernel, observed under QEMU at `-smp 4`.
 
 ⚠ **crab has also run on iron, and both times it found a defect QEMU never reproduced** — an orphaned
 window holding one of only sixteen system-wide GPU buffer slots, and a directory listing that dropped

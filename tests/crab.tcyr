@@ -1,11 +1,9 @@
 # tests/crab.tcyr — crab test suite, HOST.
 #
 # ⭐⭐ WHAT THIS EXISTS TO GATE: `AE-6`, the agnos `gpu_shader_op #92` op 0x01 premultiplied blend.
-# crab is the arc's first client to request `SETU_SURF_PREMULTIPLIED` — UNCONDITIONALLY: `crab_surface_flags`
-# (src/main.cyr) is a bare `return SETU_SURF_PREMULTIPLIED;` with no arm, no env var and no #ifdef.
-# ⚠ This header claimed the flag was "armed by `CRAB_PREMUL=1`" until 0.5.0. `CRAB_PREMUL` has never
-# existed anywhere in the tree; a reader looking for the off switch would have found nothing and had no
-# way to tell whether they were misreading the code or the comment. That routing is only CORRECT if crab's pixels satisfy the
+# crab is the arc's first client to request `SETU_SURF_PREMULTIPLIED` — UNCONDITIONALLY: `crab_win_flags`
+# (src/window.cyr) asks for it with no arm, no env var and no #ifdef, and `tests/window.tcyr` reads it off the
+# wire. That routing is only CORRECT if crab's pixels satisfy the
 # op's precondition. The kernel does not check it and cannot: passing straight alpha to `#92` does not
 # error anywhere in the stack — **it renders washed out, silently**.
 #
@@ -28,8 +26,8 @@
 # therefore "the panel does not change", which is falsifiable by anything wrong in the shader path.
 
 # ⭐ `app.cyr`, NOT `ui.cyr` (0.6.0). It pulls in `ui.cyr` -> `path.cyr` as before, and ALSO the
-# application layer extracted out of `main.cyr` — the readdir parser, the stat layer, descend, ascend
-# and the surface flag. None of those were reachable from any test before the extraction, because
+# application layer extracted out of `main.cyr` — the readdir parser, the stat layer, descend and
+# ascend. None of those were reachable from any test before the extraction, because
 # `main.cyr` ends in `_entry();` and including it would run the app.
 include "src/app.cyr"
 
@@ -940,24 +938,17 @@ fn main() {
     # ================================================================
     # ⛔⛔ EVERY ASSERTION IN THIS GROUP WAS IMPOSSIBLE UNTIL `src/app.cyr` WAS CARVED OUT OF
     # `src/main.cyr`. That file ends in `_entry();`, so including it from a suite runs the app —
-    # which meant the readdir parser, the stat layer, descend, ascend and the surface flag had
+    # which meant the readdir parser, the stat layer, descend and ascend had
     # **zero reachable coverage**, in a program whose two shipped defects were both found on iron.
     # `src/path.cyr` was carved out for the same reason at 0.5.0, after a P1 memory-safety repair
     # landed where the suite could not see it. This is that extraction finished.
 
-    # ⭐ AE-6: the flag is UNCONDITIONAL — no arm, no env var, no #ifdef. `state.md` calls that out
-    # as load-bearing, and until now nothing checked it.
-    assert_eq(crab_surface_flags() & SETU_SURF_PREMULTIPLIED, SETU_SURF_PREMULTIPLIED,
-      "the surface is premultiplied, unconditionally");
-    assert_eq(crab_surface_flags() & SETU_SURF_FULL_KEYS, SETU_SURF_FULL_KEYS,
-      "...and asks for key RELEASES too (FULL_KEYS, M2 #06)");
-
-    # ⛔⛔ ASKING FOR FULL_KEYS WITHOUT GATING ON IT MAKES EVERY KEY ACT TWICE. The compositor carries
+    # ⛔⛔ ASKING FOR RELEASES WITHOUT GATING ON THEM MAKES EVERY KEY ACT TWICE. The compositor carries
     # the burn for exactly this: "three F3 presses produced SIX `theme switched` lines, and the
     # launcher moved its selection twice per keypress". For crab that is two rows per Down, and Enter
     # descending twice — the second descend landing wherever the first left the selection.
-    assert_eq(crab_key_acts(1), 1, "a PRESS is acted on (mods = 1)");
-    assert_eq(crab_key_acts(0), 0, "a RELEASE is not (mods = 0)");
+    assert_eq(crab_key_acts(1), 1, "a PRESS is acted on (1)");
+    assert_eq(crab_key_acts(0), 0, "a RELEASE is not (0)");
     # ⛔ A MODIFIER'S OWN EDGE IS NOT A KEYSTROKE (0.8.7): the compositor forwards Ctrl/Shift presses as
     # usages 0xE0..0xE7, and crab used to take them as keys — a Ctrl press answered "no" to a pending
     # delete prompt. As of aethersafha 0.16.25 every chrome key is a Ctrl chord, so that edge precedes
@@ -970,12 +961,6 @@ fn main() {
     assert_eq(crab_key_is_modifier(0xE8), 0, "0xE8 is not");
     assert_eq(crab_key_is_modifier(0x14), 0, "q is a key");
     assert_eq(crab_key_is_modifier(0x29), 0, "Esc is a key — the client's, as of aethersafha 0.16.25");
-    # ⚠ THE GATE AND THE FLAG MUST MOVE TOGETHER. On a press-only surface `mods` is 0 for a PRESS, so
-    # a client that dropped FULL_KEYS but kept this gate would act on nothing at all. That coupling is
-    # why they live side by side in `src/app.cyr` and why these assertions sit together here.
-    assert((crab_surface_flags() & SETU_SURF_FULL_KEYS) != 0,
-      "...so the gate above is only correct while FULL_KEYS is requested");
-
     # --- M2 #06 second half: held-key repeat ------------------------------------------------------
     # ⛔ ONLY MOVEMENT REPEATS. Enter descends and Backspace ascends; repeating those walks the
     # operator through the filesystem at ~16 directories a second on one held key, re-readdir'ing and
@@ -1068,8 +1053,7 @@ fn main() {
 
     # --- M2: the resize policy ------------------------------------------------------------------
     # ⛔ THE DECISION LIVES IN `app.cyr` SO THAT THESE LINES CAN EXIST. The syscall plumbing that
-    # acts on it — resize the surface, close and re-create the `#86` slot, re-ATTACH, re-COMMIT —
-    # is in `main.cyr` and remains unreachable from here; only a QEMU run covers that half.
+    # acts on it is `crab_win_resize`, and `tests/window.tcyr` drives that over a desktop of its own.
     assert_eq(crab_surface_bytes(380, 220), 334400, "the shipping extent sizes to 334,400 B");
     assert_eq(crab_surface_bytes(1, 1), 4, "a 1x1 surface is four bytes");
     assert_eq(crab_surface_bytes(0, 220), 0 - 1, "a zero width is refused, not clamped");
@@ -1084,54 +1068,9 @@ fn main() {
     # ⛔ THE CAP IS THE ABSURDITY BOUND, NOT A PROMISE THE KERNEL WILL BACK IT. agnos caps a `#71`
     # pmm slot at **2 MB** and only a real GPU carveout (`#86`) reaches 32 MB — and `setu_buf_create`
     # picks between them at runtime, so a client cannot know which applies. A QEMU run found this the
-    # hard way: policy said yes to a maximize, the create failed, and the first draft had already
-    # closed its only buffer. ⇒ `main.cyr` now creates before closing and survives a refusal; **a
-    # green line here is not evidence the extent is obtainable.**
+    # hard way: policy said yes to a maximize and the create failed. ⇒ **A green line here is not
+    # evidence the extent is obtainable**: cylander asks the system, and takes a smaller one of that shape.
     assert(crab_surface_bytes(1024, 512) <= 2097152, "a 2 MB-backable extent is comfortably in range");
-
-    # ⛔ 0.12.0: A REPLACED BUFFER OUTLIVES THE CALL THAT REPLACED IT. The compositor reads the id it was
-    # last attached every frame, so closing it first shows it a slot that is gone — or another client's.
-    var rfs2 = dh_surface_new(20, 10);
-    var rfpx = alloc(3200);
-    var rfi = 0;
-    while (rfi < 3200) { store8(rfpx + rfi, 0x5A); rfi = rfi + 1; }
-    var rfa = setu_buf_create(800);
-    assert(rfa > 0, "a shared buffer for 20x10");
-    assert_eq(setu_buf_write(rfa, rfpx, 800), 0, "...holding a frame");
-    assert_eq(crab_surface_refit(rfs2, rfa, 800, 10, 20, 800), rfa, "the same byte count keeps the same buffer");
-    var rfb2 = crab_surface_refit(rfs2, rfa, 800, 20, 40, 3200);
-    assert(rfb2 > 0, "a new byte count gets a new buffer");
-    assert_neq(rfb2, rfa, "...which is another one");
-    store8(rfpx, 0);
-    assert_eq(setu_buf_read(rfa, rfpx, 800), 0, "⛔ the replaced buffer can still be read");
-    assert_eq(load8(rfpx), 0x5A, "...and still holds the frame on screen");
-    assert_eq(setu_buf_write(rfb2, rfpx, 3200), 0, "the new one holds the new extent");
-    assert_eq(dh_surface_width(rfs2), 20, "the surface has the new width");
-    assert_eq(dh_surface_height(rfs2), 40, "...and height");
-    setu_buf_close(rfa);
-    # A size that cannot be had leaves the window as it was.
-    assert(crab_surface_refit(rfs2, rfb2, 3200, 0, 40, 3200) < 0, "an extent the toolkit refuses is refused");
-    assert_eq(setu_buf_read(rfb2, rfpx, 3200), 0, "⛔ ...and the buffer on screen is not closed for it");
-    assert(crab_surface_refit(rfs2, rfb2, 3200, 0, 40, 1600) < 0, "...nor with a buffer made for it");
-    var rfn = setu_buf_create(16);
-    assert(rfn > 0, "fixture: the next id");
-    assert(setu_buf_read(rfn - 1, rfpx, 16) < 0, "⛔ ...and the buffer made for it was given back");
-    # Every name setu would try is taken, so no buffer can be made.
-    var rfnm = alloc(64);
-    rfi = 1;
-    while (rfi <= SETU_BUF_CREATE_TRIES) {
-        setu_buf_path(rfn + rfi, rfnm);
-        sys_close(sys_open(rfnm, O_WRONLY | O_CREAT | O_TRUNC, 0x180));
-        rfi = rfi + 1;
-    }
-    var rfr = crab_surface_refit(rfs2, rfb2, 3200, 10, 10, 400);
-    rfi = 1;
-    while (rfi <= SETU_BUF_CREATE_TRIES) { setu_buf_close(rfn + rfi); rfi = rfi + 1; }
-    assert(rfr < 0, "a buffer that cannot be made refuses the size");
-    assert_eq(dh_surface_width(rfs2), 20, "⛔ a refused size changes nothing");
-    assert_eq(setu_buf_read(rfb2, rfpx, 3200), 0, "...and the buffer in use is still there");
-    setu_buf_close(rfn);
-    setu_buf_close(rfb2);
 
     assert_eq(crab_resize_wanted(380, 220, 800, 600), 1, "a real new extent is adopted");
     # ⚠ THE NO-OP MATTERS AS MUCH AS THE ADOPT. A compositor may re-send CONFIGURE with the size we
@@ -2775,77 +2714,9 @@ fn main() {
         sui = sui + 1;
     }
 
-    # --- 0.8.9: THE SHIFT LATCH --------------------------------------------------------------------
-    # ⭐⭐ crab COULD NOT WRITE A NAME CONTAINING A CAPITAL LETTER. `crab_key_char` has taken the flag
-    # since the field was built; its ONE production call site passed a literal 0, under a comment
-    # reading "there is no shift state on the wire yet" — true when written, and false since
-    # aethersafha began forwarding modifier edges. `crab_key_is_modifier` (0.8.7) stopped crab ACTING
-    # on those edges and its own comment named this as the sequel: read the same usage as STATE.
-    crab_shift_clear();
-    assert_eq(crab_shift_held(), 0, "nothing is held to begin with");
-    assert_eq(crab_shift_mask_now(), 0, "...and the mask is empty");
-    assert_eq(crab_shift_bit(CRAB_HID_LSHIFT), CRAB_SHIFT_L, "LeftShift owns bit 0");
-    assert_eq(crab_shift_bit(CRAB_HID_RSHIFT), CRAB_SHIFT_R, "RightShift owns bit 1");
-    assert_eq(crab_shift_bit(0x04), 0, "'a' owns no latch bit");
-    # ⚠ THE OTHER SIX MODIFIERS ARE MODIFIERS AND ARE NOT SHIFT. `crab_key_is_modifier` covers
-    # 0xE0..0xE7 so none of them is a keystroke; only two of them mean upper case.
-    assert_eq(crab_shift_bit(0xE0), 0, "LeftCtrl is a modifier but not a shift");
-    assert_eq(crab_shift_bit(0xE2), 0, "...nor LeftAlt");
-    assert_eq(crab_shift_bit(0xE4), 0, "...nor RightCtrl");
-    assert_eq(crab_key_is_modifier(CRAB_HID_LSHIFT), 1, "...and both shifts ARE modifiers");
-    assert_eq(crab_key_is_modifier(CRAB_HID_RSHIFT), 1, "...both of them");
-
-    crab_shift_track(CRAB_HID_LSHIFT, 1);
-    assert_eq(crab_shift_held(), 1, "a LeftShift press latches");
-    assert_eq(crab_key_char(0x04, crab_shift_held()), 65, "...and 'a' now types 'A'");
-    crab_shift_track(CRAB_HID_LSHIFT, 0);
-    assert_eq(crab_shift_held(), 0, "its release unlatches");
-    assert_eq(crab_key_char(0x04, crab_shift_held()), 97, "...and 'a' types 'a' again");
-    crab_shift_track(CRAB_HID_RSHIFT, 1);
-    assert_eq(crab_shift_held(), 1, "RightShift latches independently");
-    crab_shift_track(CRAB_HID_RSHIFT, 0);
-    assert_eq(crab_shift_held(), 0, "...and releases independently");
-
-    # ⛔⛔ THE SEQUENCE A BOOLEAN GETS WRONG, AND THE ONLY REASON THIS IS A MASK. Hold LeftShift, then
-    # hold RightShift, then release LeftShift: the operator is STILL holding a shift key. A single
-    # flag cleared on that release and the next letters came out lower case mid-word — with both
-    # hands on the keyboard and nothing visibly wrong.
-    crab_shift_clear();
-    crab_shift_track(CRAB_HID_LSHIFT, 1);
-    crab_shift_track(CRAB_HID_RSHIFT, 1);
-    assert_eq(crab_shift_mask_now(), CRAB_SHIFT_L + CRAB_SHIFT_R, "both shifts are down");
-    crab_shift_track(CRAB_HID_LSHIFT, 0);
-    assert_eq(crab_shift_held(), 1,
-      "⛔ RELEASING ONE SHIFT WHILE THE OTHER IS HELD STAYS SHIFTED — a boolean loses this");
-    assert_eq(crab_shift_mask_now(), CRAB_SHIFT_R, "...and only the right bit remains");
-    assert_eq(crab_key_char(0x04, crab_shift_held()), 65, "...so letters are still upper case");
-    crab_shift_track(CRAB_HID_RSHIFT, 0);
-    assert_eq(crab_shift_held(), 0, "...and the second release ends it");
-
-    # ⛔ A RELEASE FOR A BIT THAT IS NOT SET MUST NOT BORROW INTO THE OTHER ONE. The clear is a
-    # subtraction, so an unguarded one would turn mask 1 into mask -1 on a stray RightShift release —
-    # every subsequent letter capitalised and no key held.
-    crab_shift_clear();
-    crab_shift_track(CRAB_HID_LSHIFT, 1);
-    crab_shift_track(CRAB_HID_RSHIFT, 0);                # a release nothing pressed
-    assert_eq(crab_shift_mask_now(), CRAB_SHIFT_L, "⛔ a stray release leaves the held bit exactly as it was");
-    assert_eq(crab_shift_held(), 1, "...and shift is still held");
-    crab_shift_clear();
-    crab_shift_track(CRAB_HID_RSHIFT, 0);                # a release with nothing down at all
-    assert_eq(crab_shift_mask_now(), 0, "...and cannot drive the mask negative");
-    assert_eq(crab_shift_held(), 0, "...nor latch shift on");
-
-    # ⚠ AN ORDINARY KEY'S EDGES CHANGE NOTHING. The loop hands EVERY key edge to the latch — that is
-    # what makes the call site one line — so a letter's press must be inert here.
-    crab_shift_clear();
-    crab_shift_track(CRAB_HID_LSHIFT, 1);
-    crab_shift_track(0x04, 1);
-    crab_shift_track(0x04, 0);
-    assert_eq(crab_shift_held(), 1, "typing a letter while shifted does not disturb the latch");
-    crab_shift_track(0xE0, 0);                           # a Ctrl release
-    assert_eq(crab_shift_held(), 1, "...and neither does another modifier's edge");
-    crab_shift_clear();
-    assert_eq(crab_shift_held(), 0, "the latch clears on request");
+    # Whether Shift is held is the window's to know: `tests/window.tcyr` types with it.
+    assert_eq(crab_key_char(0x04, 1), 65, "with Shift 'a' types 'A'");
+    assert_eq(crab_key_char(0x04, 0), 97, "...and without it 'a'");
     # ⛔ AND A TYPED NAME MUST STILL PASS THE NAME GUARD — the field cannot type a '/' at all, which
     # is the escape `crab_name_ok` refuses, but the guard is what enforces it.
     crab_edit_start("..");

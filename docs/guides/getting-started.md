@@ -13,6 +13,7 @@ cyrius test                              # runs tests/*.tcyr
 - `src/main.cyr` — entry point. It ends in a bare `_entry();`, which calls `main` and exits through `SYS_EXIT`.
 - `tests/crab.tcyr` — **the suite**: the renderer, the views, the keys and the parsers.
 - `tests/hardening.tcyr` — the write layer against real files, and what the P(-1) audit found.
+- `tests/window.tcyr` — the window: crab's side of a real setu connection, with the test as the desktop.
 - `src/render_test.cyr` — the pixel assertions. `cyrius test` does not run it; `.github/workflows/ci.yml` does.
 - `tests/crab.bcyr` — benchmarks (`cyrius bench`).
 - `tests/crab.fcyr` — fuzz harness (`cyrius fuzz`).

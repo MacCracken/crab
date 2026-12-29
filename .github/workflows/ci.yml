@@ -135,14 +135,14 @@ jobs:
         # green while the other eight rotted. Enumerate, one invocation each.
         run: |
           set -e
-          for f in src/*.cyr tests/crab.tcyr tests/hardening.tcyr tests/crab.fcyr tests/crab.bcyr; do
+          for f in src/*.cyr tests/crab.tcyr tests/hardening.tcyr tests/window.tcyr tests/crab.fcyr tests/crab.bcyr; do
             cyrius fmt --check "$f"
           done
 
       - name: Coverage floor
         # ⚠ REFERENCE coverage — a floor, not a correctness proof, and the tool says so itself.
         # The v1.0 criterion is 80%. The floor was set two points under the measurement; at 0.12.0 it
-        # measures 83% (389/466, `render_test` in the corpus via `[coverage] programs`), so the ninth new
+        # measures 83% (389/466; 387/466 with the window on cylander; `render_test` in the corpus via `[coverage] programs`), so the ninth new
         # function that no test names turns this step red. It was 85 against 87% until cyrius 6.6.8 made
         # the tool honest — it now reads `public fn` and whole files, and crab's ui.cyr + app.cyr had
         # hidden 49 fns past its old 256 KiB buffer — so the same tree read 82%.
@@ -161,9 +161,8 @@ jobs:
       #     runner is noise, and a step that cannot fail is not a gate. It is run locally, and
       #     `docs/benchmarks.md` is where its numbers belong — see the roadmap's *Documentation debt*.
       #   - `cyrius lint` — exits 0 no matter what it finds, so it CANNOT gate. `cyrius lint --strict`
-      #     does (exit 2), but it fails today on 170 pre-existing over-long lines — 3 in
-      #     `src/app.cyr`, 14 in `src/main.cyr`, 142 in `tests/crab.tcyr`, 11 in `tests/crab.fcyr`
-      #     (174 lint warnings in all, counting 4 consecutive-blank-line hits; measured at 0.12.0).
+      #     does (exit 2), but it fails today on over-long lines from before — 3 in `src/app.cyr`, 12 in
+      #     `src/main.cyr`, 141 in `tests/crab.tcyr`, 11 in `tests/crab.fcyr` — and 4 runs of blank lines.
       #     Turning it on means reformatting the event loop — the widest mechanical edit in the most
       #     sensitive file — and that is its own change, not a rider on this one — see the roadmap's
       #     *Still to automate*.

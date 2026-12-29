@@ -24,8 +24,14 @@
 
 ## Version
 
-**`VERSION` reads `0.12.0`** and the CHANGELOG header agrees, 2026-12-26. The commit, the tag and the push are the
+**`VERSION` reads `0.12.1`** and the CHANGELOG header agrees, 2026-12-29. The commit, the tag and the push are the
 operator's: re-run `git describe --tags` and `git log --oneline -3` before restating this.
+
+**0.12.1 contents — the window comes from cylander.** crab made its window's buffer and sent setu's messages
+itself; `src/window.cyr` takes both from [cylander](https://github.com/MacCracken/cylander) 0.2.1 now, and the Shift latch, the
+surface flags and the resize helper are gone from `src/app.cyr`. Host **350,216 B**, agnos **601,104 B** under DCE.
+**2590 / 0, 127 / 0 and 330 / 0**, render_test 55, the 640x220 dump `cmp`-identical to 0.12.0's. `cyrius.lock`: 48 files,
+11 commits; `deps --verify` and `--locked` clean.
 
 ⭐⭐ **daimon HAS THE FILE SURFACE M7 AND M8 WAITED ON. Nothing in crab uses it, and it does not unblock M7 by
 itself.**
@@ -847,7 +853,7 @@ demands and the one this file broke twice.
 
 ## Source
 
-**14,522 lines** across **five** files, plus **10,046** in `tests/` *(0.12.0, `wc -l`; 14,311 / 8,557 at 0.10.3, 14,257 / 8,406 at
+**14,425 lines** across **six** files, plus **10,383** in `tests/` *(2026-12-29, `wc -l`; 14,522 / 10,046 at 0.12.0, 14,311 / 8,557 at 0.10.3, 14,257 / 8,406 at
 0.10.1–0.10.2, 8,092 / 4,486 at 0.7.7, 7,915 at 0.7.6, 5,368 at 0.7.5, 2,227 at the 0.7.0 cut)*.
 ⛔ **THE PER-FILE COUNTS THAT USED TO SIT IN THE HEADINGS BELOW ARE DELETED, NOT UPDATED.** They were
 `main.cyr (1,287)` against a real 1,494 and `app.cyr (2,484)` against a real 3,007 — understated by
@@ -862,22 +868,19 @@ dimension parser and the memoised read behind it — plus the tests, which are t
 
 - `src/main.cyr` — ⛔ **`main()` AND `_entry()` AND NOTHING ELSE, as of 0.6.0.** It ends in
   `_entry();`, so a test that included it would RUN THE APP — which is why everything testable was
-  moved to `src/app.cyr`. **Do not add a function here.** What remains is the dhancha client
-  lifecycle, the shm present path and the frame loop.
-  ⚠ The **present path stays hand-rolled on purpose**: a LIVE shared buffer (create once, rewrite in
-  place) against `dh_client_present`'s per-frame ATTACH+COMMIT. Different models — swapping them is
-  not a rename.
+  moved to `src/app.cyr`. **Do not add a function here.** What remains is the frame loop.
   ⚠ **No arena setup here any more** (0.6.0). It lived in `main()` and that was a gap: deleting it
   broke no test while restoring a 77 KB-per-frame leak. `crab_render` owns it.
 - `src/app.cyr` — ⭐ **NEW at 0.6.0**, and M3's centre of gravity; M4's write layer lives
   here too (`crab_fs_*`, the per-target syscall shim, `crab_name_ok`). The application layer lifted out of `main.cyr`: the
   readdir parser (`crab_readdir_into` and its cap clamp), the stat layer, `crab_descend` /
-  `crab_ascend`, `crab_surface_flags`, the serial logging.
+  `crab_ascend`, the serial logging.
   ⛔ It exists for the same reason `path.cyr` does — **none of it was reachable from any test** while
   it lived in `main.cyr`, in a program whose two shipped defects were both found on iron. 0.6.0 added
   17 assertions against it, all mutation-proven.
-  ⚠ `CRAB_MAX_ENTRIES = 1024` (256 until M3) and `crab_surface_flags()` returning `SETU_SURF_PREMULTIPLIED`
-  **unconditionally** — no flag, no arm, no env var — both live here.
+  ⚠ `CRAB_MAX_ENTRIES = 1024` (256 until M3) lives here.
+- `src/window.cyr` — crab's side of cylander: the window, its events in dhancha's shape, a new size, a frame.
+  ⭐ `crab_win_flags` asks for a premultiplied surface **unconditionally** — no arm, no env var.
 - `src/path.cyr` — the readdir record layout and the **bounded** cstring/path helpers
   (`crab_cstr_len`, `crab_streq_n`, `crab_strcpy_n`, `crab_join_n`).
   ⛔ Extracted at 0.5.0 for the reason `app.cyr` was extracted at 0.6.0: a memory-safety fix that
@@ -911,7 +914,7 @@ dimension parser and the memoised read behind it — plus the tests, which are t
   entry); CI's own `render_test` step builds it, fails on any `undefined function` in the build
   log, and runs it. Since 0.10.5 it is also in `cyrius coverage`'s corpus (`[coverage] programs`).
 
-⭐ `cyrius coverage` reports **389/466 fns referenced (83 %)** at 0.12.0, against a CI floor of 82: room for eight new
+⭐ `cyrius coverage` reports **388/467 fns referenced (83 %)** with the window on cylander (389/466 at 0.12.0), against a CI floor of 82: room for eight new
 functions that no test names (370/440 at 0.11.2, 347/413 at 0.10.5 – 0.11.1). `cyrius coverage --exec` counts what the two
 suites actually enter: **434/466 (93 %)**. The tool counts `public fn` and whole files since cyrius 6.6.8.
 ⭐ It reported **137/159 fns referenced (86 %)** at 0.7.5, 6/6 files — **the v1.0
@@ -931,6 +934,17 @@ that were written with their tests.
 the render call sites the deferred-stat drain added.
 
 ## Proven
+
+### ⭐⭐ As of 2026-12-29 — the window on cylander 0.2.1 (601,104 B under DCE) under QEMU, agnos 1.59.0, aethersafha 0.18.7
+
+- ⭐ agnos's own harnesses, **PASS**: shift (`AB#*` and `Abc` to the letter, no Shift edge acted on), pointer, button. On the
+  build before cylander's last repair, which changed how a held key is told: resize and face.
+- ⭐ **resize is a PASS, where 0.12.0 was PARTIAL**: with 2 MB to a buffer crab stayed at its old size, and takes the largest
+  of the window's shape now.
+- A scratch harness opened crab, held the down key, maximized it, made the folder `Ab#1` and closed it with Ctrl+F4.
+- ⚠ **These run the processor in software, and on a busy machine they fail for that alone**: at a load of 80 the shift harness
+  started a second crab because the first had not shown yet. With KVM (`-enable-kvm -cpu host` for `-cpu max`) it passed.
+- ⚠ Not run: columns, preview, go, h1, longname, listing-cap, symlink. drop is inconclusive in its second arm, as it was.
 
 ### ⭐⭐ As of 2026-12-26 — the final 0.12.0 DCE binary (568,040 B, `429f1312…`) under QEMU, agnos 1.58.2, aethersafha 0.18.3
 
@@ -1218,12 +1232,12 @@ per release stops being readable exactly when a cold start needs it most.
 
 ## Dependencies
 
-Declared in `cyrius.cyml`. ⭐ **Re-derived 2026-12-26 for 0.12.0: every tag is its repo's newest**, and
-each is that repo's cut for cyrius 6.7.24, the pin.
-Each is **commit-pinned in `cyrius.lock` — nine**: the eight declared,
+Declared in `cyrius.cyml`. ⭐ **Re-derived 2026-12-26 for 0.12.0**; cylander and takhti came, and dhancha and setu moved,
+on 2026-12-29. Each is that repo's cut for cyrius 6.7.24, the pin.
+Each is **commit-pinned in `cyrius.lock` — eleven**: the ten declared,
 plus sankoch 2.10.2, which chitra brings as its own `[deps.sankoch]`
 (`dist/sankoch-zlib.cyr`). ⛔ crab must not declare a `sankoch` stdlib leaf: its own would win and link
-the full codec set back. ⚠ rekha 1.3.1 still names sadish 0.12.1; dhancha 0.13.0 names 0.12.2, crab's own tag
+the full codec set back. ⚠ rekha 1.3.1 still names sadish 0.12.1; dhancha 0.14.0 names 0.12.2, crab's own tag
 wins, and `cyrius deps` says so in a note.
 ⭐ **GIT FIRST SINCE cyrius 6.7.6 — `path` IS A DEV OVERRIDE, NOT A WINNER.** A default build builds the
 tag and checks its pin; a `path` is read only under `CYRIUS_LOCAL=1` / `--local`. Measured on crab's
@@ -1261,9 +1275,11 @@ tag, clean; re-derive it rather than assuming it, since `path` is what makes it 
 | rupa    | 0.2.2  | dormant  | shared theme tokens + **`on-accent`** and contrast   |
 | rekha   | 1.3.1  | dormant  | **the face** — `crab_face` opens `/fonts/default.ttf` through it; advances size every column. ⭐ the 1.x freeze of 0.9.0's surface (1.0.0); ⚠ 1.1.2 is a full audit (three out-of-bounds reads; faces it now refuses) |
 | kashi   | 1.5.0  | dormant  | CP437 8×16 glyph data for `dh_draw_text` (font=0), the fallback face. ⛔ **>= 1.1.0, hard** (`kashi_cp437_from_unicode`); 1.1.1's byte-sized buffers are −88,576 B |
-| dhancha | 0.13.0 | dormant  | widgets, `dh_list_new_h` (menu bar), `dh_theme_*`, the frame arena; one glyph per CHARACTER; ⭐ 0.10.5's CP437 map is kashi's; ⛔ 0.12.0: a polled event lasts until the next poll, and text draws at `DH_TEXT_EM` |
+| dhancha | 0.14.0 | dormant  | widgets, `dh_list_new_h` (menu bar), `dh_theme_*`, the frame arena; one glyph per CHARACTER; ⭐ 0.10.5's CP437 map is kashi's; ⛔ 0.12.0: a polled event lasts until the next poll, and text draws at `DH_TEXT_EM` |
 | chitra  | 1.4.2  | dormant  | **thumbnails** — PNG/JPEG/GIF/BMP decode. ⛔ **>= 1.4.0, hard**: `chitra_image_decode_budget_via` decodes in the memory crab hands it, which is what lets crab give it back. ⭐ 1.1.0+ brings sankoch's `zlib` profile, not all of sankoch |
-| setu    | 0.9.2  | dormant  | client transport — channel-band, reads `AGNOS_CHAN`; 0.8.11 reads a dead compositor as -6 on Linux. ⚠ crab drives its buffer calls itself, so 0.9.2's resize repair is crab's own `crab_surface_refit` |
+| setu    | 0.10.0 | dormant  | the wire to aethersafha, spoken by cylander — channel-band on agnos, reads `AGNOS_CHAN`. crab calls nothing of it |
+| takhti  | 0.1.0  | —        | aethersafha's clipboard, which cylander calls. crab does not copy or paste text |
+| cylander | 0.2.1 | dormant  | **the window** — connection, buffers, events, Shift. ⛔ after setu and takhti in the manifest; **>= 0.2.1, hard** (`CYL_PREMULTIPLIED`) |
 | daimon  | 2.6.0  | dormant  | **declared, NOT linked** — `modules = []`; reached over its HTTP API, loopback-only on agnos too since 2.4.4 (agnos >= 1.57.7). ✅ builds for agnos. ⭐ `/v1/files` since 2.5.4: index, tags, ratings, smart folders, duplicates; ranked search by words since 2.5.5 and by meaning since 2.5.6, given a word-vector table — opt-in (`--index-root`), no caller auth until 2.7.x. ⭐ tag verified by `cyrius deps` |
 
 ⚠ **This table sat at the 0.8-era tags (sadish `0.5.4`, rekha `0.3.7`, dhancha `0.9.29`, seven rows)
@@ -1325,6 +1341,9 @@ bundles are 472 KB and 552 KB of source at 0.12.0 / 1.1.0 (86 KB and 41 KB at 0.
 
 ## Tests
 
+- `tests/window.tcyr` (2026-12-29) — **127 assertions**: crab's window over a real setu connection, with the suite as the
+  desktop: the surface's flags, a frame compared to the byte, the order of events, Shift with both keys, one size for a whole
+  drag, a frame without a buffer, the desktop's end. ⚠ On Linux; what only agnos does is under *Proven*.
 - ⭐ `tests/hardening.tcyr` (0.11.2) — **330 assertions** *(0.12.0; 251 at 0.11.4, 180 at 0.11.3, 176 at 0.11.2)*: the P(-1)
   findings, reproduced against real files with `crab_op_step` driven as the idle tick drives it, each one seen to fail with
   its repair removed; whole names; and since 0.12.0 a full-screen gallery beside the preview, seen to fail on the
@@ -1335,8 +1354,8 @@ bundles are 472 KB and 552 KB of source at 0.12.0 / 1.1.0 (86 KB and 41 KB at 0.
   `crab.tcyr`, written after the 26, except the first, which failed on the code before the repair. The controls under QEMU are
   0.11.4's binary and a kernel without directory positions: see *Proven*.
 - `tests/crab.tcyr` — the main suite `cyrius test` runs (discovered, and named by `[build].test =
-  "tests"`, which cyrius has run since 6.6.17 — once). **2,637 passed / 0 failed**
-  *(0.12.0; 2,536 at 0.11.4; 2,543 at 0.10.3 through 0.11.3 — on cyrius 6.7.18 at 0.11.1, 6.7.9 at 0.11.0; 2,503 at 0.10.1 and 0.10.2, 2,490 at 0.10.0, 2,451 at 0.9.7, 2,440 at 0.9.6, 2,421 at 0.9.5, 2,384 at
+  "tests"`, which cyrius has run since 6.6.17 — once). **2,590 passed / 0 failed**
+  *(with the window on cylander, whose part of it is in `window.tcyr`; 2,637 at 0.12.0; 2,536 at 0.11.4; 2,543 at 0.10.3 through 0.11.3 — on cyrius 6.7.18 at 0.11.1, 6.7.9 at 0.11.0; 2,503 at 0.10.1 and 0.10.2, 2,490 at 0.10.0, 2,451 at 0.9.7, 2,440 at 0.9.6, 2,421 at 0.9.5, 2,384 at
   0.9.4, 2,345 at 0.9.3, 2,012 at 0.8.7, 1,838 at 0.8.6, 1,790 at 0.8.5, 1,695 at 0.8.3/0.8.4, 1,230
   at 0.7.7, 253 at 0.7.0)*. ⚠ This line said 2,012 from 0.8.7 to 0.10.1 while the *Version* section
   above carried the live count — two numbers in one file, one of them stale. `render_test` is **55**
@@ -1424,8 +1443,8 @@ bundles are 472 KB and 552 KB of source at 0.12.0 / 1.1.0 (86 KB and 41 KB at 0.
 
 | target       | status                                                    |
 |--------------|-----------------------------------------------------------|
-| x86_64 linux | ✅ builds, **296,248 B under `CYRIUS_DCE=1`** *(0.12.0, cyrius 6.7.24, whose DCE took 0.11.4's 390,456 to 275,664 on its own; plain 1,131,832 at 0.11.4. 390,400 at 0.11.3; plain 1,127,680. 390,368 at 0.11.2; plain 1,127,648. 385,664 at 0.11.1, cyrius 6.7.18 — CI and the release build with DCE since 0.10.3; plain 1,118,848. 377,312 at 0.11.0: the toolchain alone −4,080, rekha 1.1.2's audit +12,432, every other dep move 0 in size — sadish, rupa, dhancha and daimon byte-identical)*. ⚠ Compare with `cmp`, never `ls -l` — 0.10.3's DCE binary was the same size as 0.10.2's DCE probe with 94,327 bytes differing |
-| `--agnos`    | ✅ builds, **568,040 B under `CYRIUS_DCE=1`** *(0.12.0; 663,408 at 0.11.4, plain 1,187,696. 663,336 at 0.11.3; plain 1,183,528. 659,208 at 0.11.2; plain 1,183,496. 654,600 at 0.11.1; plain 1,178,888. 642,016 at 0.11.0: toolchain −3,944, rekha 1.1.2 +16,528, the other deps 0 in size)* — ⭐ **and it draws in Liberation Sans and decodes PNG previews on a real kernel with the 6.7.18 stack** (QEMU, agnos 1.57.17 + aethersafha 0.17.7: face, preview, pointer and button PASS; resize PARTIAL at its QEMU ceiling) — the real target, **CI builds it**, DCE'd, the artifact the release publishes. No `large static data` advisory since 0.10.5 |
+| x86_64 linux | ✅ builds, **350,216 B under `CYRIUS_DCE=1`** *(cylander, with its Wayland half; 296,248 at 0.12.0, cyrius 6.7.24, whose DCE took 0.11.4's 390,456 to 275,664 on its own; plain 1,131,832 at 0.11.4. 390,400 at 0.11.3; plain 1,127,680. 390,368 at 0.11.2; plain 1,127,648. 385,664 at 0.11.1, cyrius 6.7.18 — CI and the release build with DCE since 0.10.3; plain 1,118,848. 377,312 at 0.11.0: the toolchain alone −4,080, rekha 1.1.2's audit +12,432, every other dep move 0 in size — sadish, rupa, dhancha and daimon byte-identical)*. ⚠ Compare with `cmp`, never `ls -l` — 0.10.3's DCE binary was the same size as 0.10.2's DCE probe with 94,327 bytes differing |
+| `--agnos`    | ✅ builds, **601,104 B under `CYRIUS_DCE=1`** *(cylander; 568,040 at 0.12.0; 663,408 at 0.11.4, plain 1,187,696. 663,336 at 0.11.3; plain 1,183,528. 659,208 at 0.11.2; plain 1,183,496. 654,600 at 0.11.1; plain 1,178,888. 642,016 at 0.11.0: toolchain −3,944, rekha 1.1.2 +16,528, the other deps 0 in size)* — ⭐ **and it draws in Liberation Sans and decodes PNG previews on a real kernel with the 6.7.18 stack** (QEMU, agnos 1.57.17 + aethersafha 0.17.7: face, preview, pointer and button PASS; resize PARTIAL at its QEMU ceiling) — the real target, **CI builds it**, DCE'd, the artifact the release publishes. No `large static data` advisory since 0.10.5 |
 | `--win`      | ⛔ does not build: `lib/setu.cyr` names `O_CLOEXEC`, `O_NONBLOCK` and Unix error names Windows does not have |
 
 ⚠ **`--win` is parked, not broken by crab**, and Windows is not a declared target. Its shared-memory transport is Unix's.
@@ -1584,8 +1603,9 @@ _None — top-level application._
 
 ## Next
 
-⭐ **As of 0.12.0 (2026-12-26), in the order the roadmap's ladder gives them:**
-0. ✅ **`0.12.0 · Whole names in folders`** — this one: agnos 1.57.18 lets a directory be repositioned. ✅ `0.11.4 · Whole
+⭐ **As of 0.12.1 (2026-12-29), in the order the roadmap's ladder gives them:**
+0. ✅ **`0.12.1 · One window library`** — this one. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
+   directory be repositioned. ✅ `0.11.4 · Whole
    names` before it.
    ✅ `0.11.3 · dhancha 0.12.0` before it.
    ✅ `0.11.2 · The P(-1)` before it; the audit is in `docs/audit/`.

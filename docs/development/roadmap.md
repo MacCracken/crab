@@ -80,7 +80,7 @@ at the repo root — a design canvas with three directions, each drawn full-scre
       that drops below the floor fails before anyone has to remember to look. ⚠ The floor was 85
       until 0.10.5: cyrius 6.6.8 made the tool honest (it reads `public fn` and whole files) and the
       unchanged tree read 82 %; with `render_test` in the corpus (`[coverage] programs`) it was
-      84 % (347/413), and it is **83 %** (389/466) at 0.12.0. The two suites enter
+      84 % (347/413), and it is **83 %** (389/466 at 0.12.0, 388/467 with the window on cylander). The two suites enter
       93 % of the same functions (`--exec`). (Verified the gate can fail: `--min 85` exits 1.)
 - [ ] `docs/benchmarks.md` captured from a real bench harness. ⚠ **Half done**: `tests/crab.bcyr`
       no longer times `bench_noop` — it measures the sort at the cap, at 256 and at the real iron
@@ -192,8 +192,8 @@ Everything else in M1–M6 is done. These are the survivors, each with its reaso
 - **Three key spaces, four repos, and crab reads raw wire numbers.** aethersafha forwards
   `bhumi_key_usage(ev)` — an **HID usage** — unchanged. dhancha's `DhKey` constants are puka's
   **ASCII/Unicode sym** space, not evdev (`dhancha/src/event.cyr:61-62`; the word *evdev* appears
-  nowhere in dhancha). puka translates HID→**evdev** for its own terminal (`setuwin__hid_to_evdev`).
-  crab reads the raw usage and is correct **because it never calls `dh_dispatch`**; anything that
+  nowhere in dhancha). cylander gives every key both numbers, HID and evdev; crab reads the HID one.
+  crab is correct **because it never calls `dh_dispatch`**; anything that
   starts to would inherit the mismatch. ⇒ **Fix it in one place or document it in three.**
   ⚠ This bullet said "dhancha's constants are evdev" for four releases; they never were.
 
@@ -241,6 +241,7 @@ Everything else in M1–M6 is done. These are the survivors, each with its reaso
 | ✅ | **0.11.3 · dhancha 0.12.0** | *(a pin release)* on a real face a long name stops at its column instead of running over Size and Modified, and dragging a window's edge no longer costs memory for every size it passes through | — | **shipped** ⭐ *a name's overrun on Liberation Sans 69 pixel columns → 0; a 500-size drag 684 MB → 6.7 MB, in dhancha 0.12.0* |
 | ✅ | **0.11.4 · Whole names** | *(a repair)* a name of up to 255 bytes lists, opens, renames, deletes, copies and moves as itself; a delete aimed at a long name no longer removes a sibling named its first 62 bytes | — | **shipped** ⭐ *the same keystrokes under QEMU: 0.11.3 deleted the sibling, 0.11.4 deletes the file; about +1.0 MB of heap at full use* |
 | ✅ | **0.12.0 · Whole names in folders** | copy or delete a folder whose tree holds names of up to 255 bytes; browse pictures without running out of them; ask the program its version with `--version` | — | **shipped** ⭐ *agnos 1.57.18 lets a directory be repositioned, chitra 1.4 decodes in memory crab can give back; on cyrius 6.7.24* |
+| ✅ | **0.12.1 · One window library** | *(a repair)* a window larger than the system has a buffer for shows a smaller picture and not the old one; Shift and a held arrow key are let go of when another window takes the keyboard | — | **shipped** ⭐ *the window is cylander's, as in puka, jalwa and thoth* |
 | ✅ | **0.10.3 · Names measured by character** | **see a non-ASCII name cut where it should be** — `Über.txt` fits an eight-cell column unmarked, `—` is one cell, and a cut never strands half a character before the `~` | — | **shipped** ⭐ *one reader (`crab_char_adv` = `dh_text_decode` + the draw's per-arm advance) for both loops; the fixture face grew a mapped `Ü` because an all-`.notdef` face could not tell the scalar from its lead byte* · ⭐ *and the release ships under `CYRIUS_DCE=1` — 878,376 B on the target* |
 | | **0.13.0 · Assisted search** (M8) | ask in words and get ranked results that say **why** they matched | ⭐ **daimon ranks files and says why** — by words, and since 2.5.6 by meaning when it is given a word-vector table; ⛔ no such table ships with agnos · ⛔ and every M7 gate above | the query bar, the MATCH column, WHY IT MATCHED / APPEARS IN, dupes-in-set, and `SAVE AS → Smart folder…` |
 | ✅ | **0.9.6 · A drag cannot outlive its listing** | *(a fix release)* drag without a drop moving a file a prompt was asking about | — | **shipped** ⛔⛔ *two data-loss defects: no modal gate on the drop, and a row index that outlived its listing* |

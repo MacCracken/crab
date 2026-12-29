@@ -2,8 +2,7 @@
 #
 # A dhancha widget client on the native desktop stack: builds a DUAL-PANE file UI
 # with the toolkit (widgets + flexbox layout), drawn via sadish (2D vector) + the
-# kashi system font, and presented over setu to the aethersafha compositor — the
-# seam the puka terminal and the setu widget probe proved.
+# kashi system font, in a window of cylander's on the aethersafha desktop (`src/window.cyr`).
 #
 # It lists REAL directories via getdents (#29): each pane reads a path into a buffer of
 # fixed records (`CRAB_REC_SZ`: the name NUL-terminated at +0, the type byte last; 1 = dir)
@@ -11,7 +10,7 @@
 # Left/Right (or h/l) switch the active pane; Up/Down (or j/k) move the selection;
 # Enter descends into the selected directory; Backspace ascends to the parent.
 #
-# Deps (cyrius.cyml): sadish + rekha + kashi (system font) + dhancha + setu.
+# Deps (cyrius.cyml): sadish + rekha + kashi (system font) + dhancha + cylander.
 
 # ⛔ THIS FILE IS `main()` AND `_entry()` AND NOTHING ELSE. It ends in `_entry();`, so a test that
 # included it would RUN THE APP — which is why everything testable now lives in `src/app.cyr`.
@@ -23,7 +22,6 @@ fn main(): i64 {
     crab_stat_trace_init();
     var w = 380;
     var h = 220;
-    var nbytes = w * h * 4;
 
     # Two panes, each listing a real directory. On agnos, getdents (#29) fills a buffer of
     # fixed records; on the host the panes stay empty (render_test mocks them).
@@ -157,32 +155,13 @@ fn main(): i64 {
     crab_stat_for_listing(rpath, rbuf, rn, rsizes, rmtimes, pathscr, statbuf, crab_sort_mode_get());
     crab_sort_entries(rbuf, rsizes, rmtimes, rn, crab_sort_mode_get());
 
-    # ⛔ CORRECTED 2026-08-12. The paragraph here said "The path is advisory and always was — setu
-    # ignores it. The transport behind this call is TCP on loopback:7700, RETIRED..." — three claims,
-    # all now wrong: setu honours the path (0.8.4) and resolves `$SETU_SOCKET` (0.8.5), and the
-    # transport is AF_UNIX/SOCK_SEQPACKET on Linux and the `#97` channel band on agnos. The TCP
-    # history it recounted is real but belongs in setu's own CHANGELOG, not at a live call site.
-    # ⭐⭐ THROUGH THE TOOLKIT, NOT AROUND IT (2026-08-16). This called `setu_client_connect` directly
-    # while crab already builds its UI on dhancha (30 API calls in `src/ui.cyr`) — so the app depended on
-    # the toolkit for pixels and bypassed it for the connection. `dh_client_connect` is a one-line
-    # delegation to the same setu entry point, so this changes no behaviour; what it changes is WHERE the
-    # seam is. When the transport moves again — and it has twice, TCP -> AF_UNIX -> the agnos `#97`
-    # channel band — a consumer routed through dhancha follows for free, and one that is not gets left
-    # behind silently. dhancha itself was left behind exactly that way: it pinned setu 0.7.4 across the
-    # channel-band cutover and had NO agnos arm until 0.9.4.
-    # ⚠ The PRESENT path deliberately stays hand-rolled below: crab uses a LIVE shared buffer
-    # (`setu_buf_create` once, `setu_buf_write` per frame, no re-present), while `dh_client_present`
-    # sends ATTACH + COMMIT every frame. Those are different models and swapping them is not a rename.
-    # ⚠ CORRECTED 2026-08-17: this used to say `dh_client_present` "re-sends pixels every call". That
-    # is no longer true — `setu_client_present` caches a shared buffer (create once, rewrite in place,
-    # recreate on resize). The reason to stay put is the per-frame commit, not a pixel copy.
-    var path = 0;
-    var c = dh_client_connect(path);
-    if (c == 0) { crab_say("crab: setu connect failed\n"); return 1; }
-    var fd = dh_client_fd(c);
-
-    var buf_id = setu_buf_create(nbytes);
-    if (buf_id < 0) { crab_say("crab: buf_create failed\n"); return 1; }
+    var win = crab_win_open(w, h);
+    if (win == 0) {
+        crab_say("crab: no window -- ");
+        crab_say(cyl_error_text());
+        crab_say("\n");
+        return 1;
+    }
 
     var active_pane = 0;   # 0 = left, 1 = right
     # ⭐ THE PREVIEW COLUMN'S TOGGLE (M5). ⚠ OFF BY DEFAULT, and that is the conservative choice
@@ -314,18 +293,7 @@ fn main(): i64 {
     crab_face();
     var sds = crab_render(surf, crab_face(), rs);
     if (sds == 0) { crab_say("crab: initial render failed\n"); return 1; }
-    setu_buf_write(buf_id, sd_surface_pixels(sds), nbytes);
-    if (setu_send(fd, setu_create_surface(w, h, crab_surface_flags())) < 0) { crab_say("crab: create_surface send failed\n"); return 1; }
-    var reply = setu_msg_new();
-    if (setu_read_msg(fd, reply) < 0) { crab_say("crab: no surface_created reply\n"); return 1; }
-    if (setu_msg_kind(reply) != SETU_SURFACE_CREATED) { crab_say("crab: reply was not surface_created\n"); return 1; }
-    var sid = setu_msg_arg(reply, 0);
-    var stride = w * 4;
-    # ⚠ These two used to `return 1` in silence, AFTER the compositor had already minted a surface —
-    # so the one process that knew the attach or the commit had failed said nothing, and the failure
-    # looked from outside like a client that never ran. Every other exit here names itself.
-    if (setu_send(fd, setu_attach_buf(sid, w, h, stride, 1, buf_id)) < 0) { crab_say("crab: attach_buf send failed\n"); return 1; }
-    if (setu_send(fd, setu_commit(sid)) < 0) { crab_say("crab: commit send failed\n"); return 1; }
+    if (crab_win_present(win, sds) < 0) { crab_say("crab: the desktop did not take the window\n"); return 1; }
     crab_say("crab: dual-pane file-manager UI presented over setu\n");
     # ⭐⭐ WHERE THE 🦀 DOOR IS, SAID ONCE (0.9.1). ⛔ THIS IS NOT DECORATION — it is the only way a
     # harness can press it. The pointer on this stack is a RELATIVE `usb-mouse`: it cannot be told to
@@ -363,12 +331,7 @@ fn main(): i64 {
     crab_line_s(")");
     crab_line_say();
     var frame_due = CRAB_FRAME_NONE;
-    var cfg_pending = 0;
-    var cfg_w = 0;
-    var cfg_h = 0;
     var stat_batches = 0;
-    var resized = 0;        # set by WINDOW_CONFIGURE, consumed by the re-ATTACH after the next render
-    var buf_old = 0;        # the buffer a resize replaced, closed once the COMMIT naming the new one is out
     # ⭐ POINTER STATE (M2, *deferral #05*), OWNED BY crab RATHER THAN BY `dh_dispatch`.
     # ⛔ `SETU_INPUT_PTR_BTN` CARRIES NO COORDINATES — only button and state. The position comes from
     # `SETU_INPUT_PTR_MOVE`, so a client that does not track motion has nowhere to put a click. That
@@ -414,19 +377,10 @@ fn main(): i64 {
     # Backspace (0x2A) ascends to the parent (each re-readdirs + resets the selection).
     # The client logs each key to serial (input gate).
     #ifdef CYRIUS_TARGET_AGNOS
-    # ⭐⭐ INPUT THROUGH THE TOOLKIT (0.4.12). This was a hand-rolled `setu_poll_input` loop switching
-    # on raw setu message kinds, while crab already used dhancha for pixels. It is now
-    # `dh_client_poll_event` — the NON-BLOCKING half dhancha grew in 0.9.11 precisely because a file
-    # manager redraws on its own and cannot sit in a blocking read waiting for a keystroke.
-    # ⭐ ADOPTING IT FIXES A LATENT BUG crab could not see. `setu_poll_input` is documented by setu as
-    # "decodes only the FIRST frame of each recv; coalesced or split frames are dropped ... kept for
-    # API compat" — and a dropped tail LOSES KEY-RELEASE EVENTS. dhancha wraps
-    # `setu_client_poll_input`, which reassembles the stream. crab never noticed because it only
-    # reads presses; the next consumer to want held keys would have.
-    # ⚠ The PRESENT path below is deliberately unchanged — see the note at the connect site.
+    # `crab_win_poll` never blocks: a file manager redraws on its own and cannot sit waiting for a keystroke.
     # ⛔⛔ THE LOOP BOUND WAS A SPIN COUNT, AND IT ENDED SESSIONS (fixed 0.5.0). This was
     # `while (frame < 2000000)` with `frame` incremented once per POLL — and no call in the body
-    # blocks: `dh_client_poll_event` returns 0 immediately on an idle channel and `sys_sched_yield`
+    # blocks: the poll returns 0 immediately on an idle channel and `sys_sched_yield`
     # returns at once. So `frame` counted neither frames presented nor seconds nor user actions; it
     # counted how fast the CPU could spin. At roughly a microsecond an iteration that is about
     # **two seconds** before crab closed its own window, mid-session, while focused and in use —
@@ -435,18 +389,17 @@ fn main(): i64 {
     # ⇒ The loop now ends on the two things that actually mean "stop": EOF and WINDOW_CLOSE. Both
     # were already handled; neither was allowed to be the reason the loop ended.
     #
-    # ⚠ AND THE IDLE WAIT IS LOAD-BEARING, NOT POLITENESS. An idle poll allocates nothing (dhancha
-    # 0.9.16 hoisted its message; setu 0.8.13 its per-read buffers), but it also blocks on nothing, so
-    # without the wait an idle crab spins a core at 100%.
+    # ⚠ AND THE IDLE WAIT IS LOAD-BEARING, NOT POLITENESS. An idle poll blocks on nothing, so without the
+    # wait an idle crab spins a core at 100%.
     # ⇒ Wait ONLY when the poll came back empty, so a burst of events still drains at full speed.
     # ⛔ WHICH wait primitive is not a detail — see the ⛔ block at the bottom of this loop. Getting
     # it wrong froze the whole desktop, and only a QEMU run showed it.
-    # ⚠ NOT `dh_client_next_event` (which blocks): crab must be able to redraw without input for the
-    # idle mascot line, transfer progress and index progress. A blocking read forecloses all three.
+    # ⚠ NOT A WAIT WITHOUT AN END: crab must be able to redraw without input for the idle mascot line,
+    # transfer progress and index progress. A blocking read forecloses all three.
     var running = 1;
     while (running == 1) {
         # ⛔ `ev` IS VALID ONLY UNTIL THE NEXT POLL (dhancha 0.12.0): copy out what outlives this pass.
-        var ev = dh_client_poll_event(c);
+        var ev = crab_win_poll(win);
         # ⛔ ANY event resets the clock, not just a keypress. Pointer motion, a resize and a scroll
         # are all the operator being present, and a mascot that spoke over someone moving the mouse
         # would be exactly the "trying too hard" the mascot doc forbids.
@@ -486,8 +439,6 @@ fn main(): i64 {
             # the rest of the boot. There are only 16 of those slots system-wide.
             # ⭐ Our EXIT is what releases them — the kernel reclaims the channel end and the slot when
             # the process dies. So honouring this message is not politeness, it is the release path.
-            # ⚠ `SETU_CLOSE` has been in the protocol since it was written (lib/setu.cyr:140); it was
-            # simply never sent and never handled. Nothing here is a protocol extension.
             if (k == WINDOW_CLOSE) {
                 crab_say("crab: compositor closed the window -- exiting\n");
                 running = 0;                     # fall out of the loop, then run the normal teardown
@@ -497,17 +448,32 @@ fn main(): i64 {
             # fullscreen grew the WINDOW and not the file manager, and aethersafha clamped its blit to
             # the buffer crab last gave it. That is the 2026-08-19 iron report's shape exactly.
             # ⛔ IT IS AN ASK, NOT A FACT. The surface is crab's — on agnos a `#86` slot crab owns —
-            # and only crab can grow it. Nothing changes until the re-ATTACH below lands.
-            # ⚠ The DECISION is `crab_resize_wanted` in `src/app.cyr`, where a test can reach it; what
-            # is here is the syscall plumbing that cannot be.
-            # ⛔⛔ RECORDED HERE, APPLIED WHEN THE QUEUE IS DRAINED (P(-1) H11). A grip drag sends a CONFIGURE per
-            # motion step, and only the last size of a burst can be on screen: a shared buffer created and
-            # attached for any other is work nothing shows.
+            # and only crab can grow it. Nothing changes on the screen until the next frame is presented.
+            # ⭐ ONE SIZE FOR A WHOLE DRAG (P(-1) H11). A grip drag sends an ask per motion step, and only the last
+            # can be on screen. cylander hands out that one, once the queue is empty.
+            # ⚠ The DECISION is `crab_resize_wanted` in `src/app.cyr`.
             if (k == WINDOW_CONFIGURE) {
-                cfg_w = dh_event_a(ev);
-                cfg_h = dh_event_b(ev);
-                cfg_pending = 1;
+                var aw = dh_event_a(ev);
+                var ah = dh_event_b(ev);
+                if (crab_resize_wanted(w, h, aw, ah) == 1) {
+                    if (crab_win_resize(win, surf) < 0) {
+                        # ⛔ REFUSED, NOT FATAL. There is no memory for that extent; crab stays at the size it
+                        # can draw and says so.
+                        crab_log_extent("crab: cannot back a surface of ", aw, ah);
+                    } else {
+                        w = cyl_width(win);
+                        h = cyl_height(win);
+                        crab_log_extent("crab: resized to ", w, h);
+                        # ⚠ A popup placed for the old size may not fit the new one.
+                        menu_open = 0;
+                        mb_drop = 0 - 1;
+                        ev_frame = CRAB_FRAME_HARD;
+                    }
+                }
             }
+            # ⛔ THE KEYBOARD WENT TO ANOTHER WINDOW, AND SO WILL THE RELEASE OF A KEY THAT IS DOWN. Without this
+            # a selection held down when the focus moved ran on until its key was pressed here again.
+            if (k == FOCUS) { held_key = 0; }
             # ⭐ POINTER MOTION — track it, do not act on it. Coordinates are CONTENT-relative and
             # the compositor has already dropped anything outside the content rect (its own ⛔: a
             # pointer on the titlebar produced a negative `ry`, and a client indexing by it reads
@@ -1132,21 +1098,15 @@ fn main(): i64 {
                 if (k == KEY) {
                     u = dh_event_a(ev);
                     kacts = crab_key_acts(dh_event_b(ev));
-                    # ⭐⭐ THE SHIFT LATCH IS FED THE **RAW** EDGE, AND THIS LINE'S POSITION IS THE
-                    # WHOLE CORRECTNESS OF IT (0.8.9). Three lines down, a modifier's `kacts` is
-                    # zeroed so its press cannot answer a delete prompt — correct, and it would also
-                    # make every Shift PRESS arrive here looking like a RELEASE, so the latch would
-                    # never set. ⇒ Track first, suppress second. See `crab_shift_track`.
-                    crab_shift_track(u, kacts);
                     # ⛔ A MODIFIER'S OWN EDGE IS NOT A KEYSTROKE (0.8.7) — see `crab_key_is_modifier`.
                     # Gated here, before the held-key latch and every dispatch gate, so a Ctrl press
                     # can neither answer the delete prompt nor count as a `crab: key press`.
-                    # ⚠ AND IT IS STILL RIGHT FOR SHIFT. The latch above reads the edge as STATE; this
-                    # stops it being read as a KEYSTROKE. A modifier is both and neither alone.
+                    # ⚠ AND IT IS STILL RIGHT FOR SHIFT, which is read as STATE (`crab_shift_held`) and not as a
+                    # keystroke.
                     if (crab_key_is_modifier(u) == 1) { kacts = 0; }
                     crab_say("crab: key received\n");
-                    # ⛔⛔ PRESS ONLY. crab asks for `SETU_SURF_FULL_KEYS` (see `crab_surface_flags`), so
-                    # every key now arrives TWICE — `mods` 1 on the press, 0 on the release. Acting on
+                    # ⛔⛔ PRESS ONLY. cylander hands out releases as well, so every key arrives TWICE — 1 on the
+                    # press, 0 on the release. Acting on
                     # both edges moves the selection two rows per Down and descends twice on Enter, the
                     # second descend landing wherever the first left the selection. The compositor hit
                     # exactly this on its own chrome handlers and measured it on the 2026-08-18 burn.
@@ -1156,7 +1116,7 @@ fn main(): i64 {
                     # distinguish "releases are arriving" from "releases are being acted on".
                     # ⚠ TRACK THE EDGE BEFORE ACTING. A release must clear the latch even though it is
                     # not acted on, or the key repeats forever after the operator lets go — the stuck-key
-                    # failure `SETU_SURF_FULL_KEYS` exists to make avoidable.
+                    # failure that asking for releases exists to make avoidable.
                     if (kacts == 1) {
                         if (crab_key_repeats(u) == 1) {
                             held_key = u;
@@ -1255,11 +1215,6 @@ fn main(): i64 {
                             if (u == 0x2A) { crab_edit_backspace(); }           # Backspace
                             if (u == 0x50) { crab_edit_move(0 - 1); }           # Left
                             if (u == 0x4F) { crab_edit_move(1); }               # Right
-                            # ⭐ SHIFT IS READ FROM THE LATCH (0.8.9), not hard-coded to 0. This call site
-                            # passed a literal `0` under a comment reading *"there is no shift state on the
-                            # wire yet"* — true when written, false since aethersafha began forwarding
-                            # modifier edges, and the reason no name crab wrote could hold a capital letter.
-                            # ⇒ `crab_shift_track` above maintains the state; this is its one consumer.
                             var ech = crab_key_char(u, crab_shift_held());
                             if (ech != 0) { crab_edit_insert(ech); }
                         }
@@ -2556,35 +2511,6 @@ fn main(): i64 {
                 if (stat_done == 1) { stat_batches = 0; }
             }
         }
-        if ((running == 1) && (ev == 0) && (cfg_pending == 1)) {
-            cfg_pending = 0;
-            var aw = cfg_w;
-            var ah = cfg_h;
-            if (crab_resize_wanted(w, h, aw, ah) == 1) {
-                var nb = crab_surface_bytes(aw, ah);
-                var nbuf = crab_surface_refit(surf, buf_id, nbytes, aw, ah, nb);
-                if (nbuf < 0) {
-                    # ⛔ REFUSED, NOT FATAL. The kernel could not back that extent; crab stays at the
-                    # size it can draw and says so.
-                    crab_log_extent("crab: cannot back a surface of ", aw, ah);
-                } else {
-                    # ⛔ THE REPLACED BUFFER WAITS FOR THE COMMIT BELOW — see `crab_surface_refit`. ⚠ The
-                    # frame is owed HARD and is drawn on this same turn, so there is never a second one.
-                    if (nbuf != buf_id) { buf_old = buf_id; }
-                    buf_id = nbuf;
-                    w = aw;
-                    h = ah;
-                    nbytes = nb;
-                    stride = w * 4;
-                    resized = 1;
-                    crab_log_extent("crab: resized to ", w, h);
-                    # ⚠ A popup placed for the old size may not fit the new one.
-                    menu_open = 0;
-                    mb_drop = 0 - 1;
-                    frame_due = CRAB_FRAME_HARD;
-                }
-            }
-        }
         # ⭐⭐ ONE FRAME PER TURN OF THE LOOP, BUILT IN ONE PLACE (0.11.2, P(-1) M18). Everything above only says
         # that a frame is owed. There used to be one full copy of this block per cause, and one frame per
         # event: a key release, a Shift edge and every pointer step each drew the whole window.
@@ -2609,24 +2535,9 @@ fn main(): i64 {
                 var s2 = crab_render(surf, crab_face(), rs);
                 if (s2 == 0) { crab_say("crab: render failed -- exiting\n"); running = 0; }
                 else {
-                    setu_buf_write(buf_id, sd_surface_pixels(s2), nbytes);
-                    # ⛔ RE-ATTACH ONLY AFTER A RESIZE, AND ONLY AFTER THE PIXELS ARE WRITTEN. crab's steady
-                    # state is a LIVE buffer, but the compositor holds the OLD extent and buffer id until an
-                    # ATTACH says otherwise. ⚠ ORDER: write, then ATTACH, then COMMIT, then close the old one.
-                    if (resized == 1) {
-                        resized = 0;
-                        if (setu_send(fd, setu_attach_buf(sid, w, h, stride, 1, buf_id)) < 0) {
-                            crab_say("crab: re-attach failed after resize -- exiting\n");
-                            running = 0;
-                        }
-                        elif (setu_send(fd, setu_commit(sid)) < 0) {
-                            crab_say("crab: re-commit failed after resize -- exiting\n");
-                            running = 0;
-                        }
-                        elif (buf_old > 0) {
-                            setu_buf_close(buf_old);
-                            buf_old = 0;
-                        }
+                    if (crab_win_present(win, s2) < 0) {
+                        crab_say("crab: the desktop took no frame -- exiting\n");
+                        running = 0;
                     }
                 }
             }
@@ -2636,7 +2547,7 @@ fn main(): i64 {
     # ⛔ A window closed mid-copy must not leave a truncated file under the real name (P(-1) M11).
     crab_op_abandon();
     #endif
-    dh_client_close(c);          # symmetry: connected through the toolkit, close through it too
+    cyl_close(win);
     return 0;
 }
 

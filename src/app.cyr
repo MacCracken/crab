@@ -16,6 +16,7 @@
 # the setup `main()` used to own and could have forgotten is no longer `main()`'s to forget.
 
 include "src/ui.cyr"
+include "src/window.cyr"
 
 fn crab_say(s): i64 { return syscall(SYS_WRITE, 1, s, strlen(s)); }
 
@@ -88,45 +89,15 @@ fn crab_listing_err(): i64 { return crab_dir_err; }
 # anything defined in this file CANNOT BE TESTED. The 0.5.0 path-overflow fix is the reason that
 # stopped being acceptable — a P1 memory-safety repair with no reachable test is a repair on trust.
 
-# ⭐⭐ `AE-6` — crab's surface is PREMULTIPLIED, unconditionally.
+# @public — does this key event make crab do something? `value` is 1 for a press and 0 for a release.
 #
-# This is what routes crab through agnos `gpu_shader_op #92` op 0x01 — a real per-pixel
-# `out = src + dst * (1 - src_a)` on the shader cores — instead of `#87`, a byte mover with no ALU that can
-# only copy. The blend is the one operation CP-DMA structurally cannot do, and it had no client at all.
-#
-# ⭐ crab satisfies the op's precondition by construction: sadish's `sd_alpha_of()` maps a bare `sd_rgb`
-# value's 0 byte to 255 and `draw.cyr` stores that, so every pixel crab produces is **alpha 255**. At
-# a == 255 premultiplied and straight alpha are the same bytes, so the surface is trivially premultiplied
-# and the blend collapses to `out = src + dst*0 = src`. `tests/crab.tcyr` asserts `a == 255 && c <= a` on
-# every pixel of the production render, with negative controls, so the precondition is a gate and not a
-# hope. [[feedback_audit_re_derive_dont_validate_comments]]
-#
-# ⚠ A boot whose GPU cannot run the shader is handled in the COMPOSITOR, per window: `ae_gpu_present_frame`
-# falls back to `#87` for a premultiplied surface when the envelope is absent, which is exact at alpha 255.
-# Nothing is conditional here, and there is no arm — the client states what its pixels ARE and the
-# compositor decides how to draw them.
-fn crab_surface_flags(): i64 {
-    return SETU_SURF_PREMULTIPLIED | SETU_SURF_FULL_KEYS;
-}
-
-# ⭐⭐ `SETU_SURF_FULL_KEYS` (M2, *deferral #06*) — crab now asks for key RELEASES as well as presses.
-# The compositor honours it per surface: `win_set_keymode(win, flags & SETU_SURF_FULL_KEYS)` at
-# CREATE_SURFACE, and `setu_srv_forward_key` then sets `mods` to **1 = press / 0 = release**. A
-# press-only surface (the default) receives presses only, with `mods` always 0.
-#
-# ⛔⛔ ASKING FOR IT WITHOUT GATING ON IT MAKES EVERY KEY ACT TWICE, AND THAT IS NOT A GUESS — the
-# compositor carries the burn. aethersafha `src/main.cyr`: *"every key acted on BOTH edges. Measured
-# on the 2026-08-18 burn: three F3 presses produced SIX `theme switched` lines, and the launcher moved
-# its selection twice per keypress, which is what made choosing an app hard."* For crab that would be
-# two rows per Down, and Enter descending twice — the second descend landing wherever the first left
-# the selection.
-#
-# ⚠ THE GATE IS ONLY CORRECT BECAUSE THE FLAG IS REQUESTED, and the two must move together. On a
-# press-only surface `mods` is 0 for a PRESS, so a client that asked for press-only and then gated on
-# `mods == 1` would act on nothing at all. That coupling is why this predicate sits beside
-# `crab_surface_flags` rather than in the event loop.
-fn crab_key_acts(mods): i64 {
-    if (mods == 1) { return 1; }
+# ⛔⛔ A CLIENT THAT ASKS FOR RELEASES AND DOES NOT GATE ON THEM ACTS TWICE ON EVERY KEY, and the compositor carries
+# the burn. aethersafha `src/main.cyr`: *"every key acted on BOTH edges. Measured on the 2026-08-18 burn: three F3
+# presses produced SIX `theme switched` lines, and the launcher moved its selection twice per keypress, which is what
+# made choosing an app hard."* For crab that would be two rows per Down, and Enter descending twice — the second
+# descend landing wherever the first left the selection. cylander asks for releases, so this gate stands.
+fn crab_key_acts(value): i64 {
+    if (value == 1) { return 1; }
     return 0;
 }
 
@@ -140,108 +111,13 @@ fn crab_key_acts(mods): i64 {
 # repeat. As of aethersafha 0.16.25 every chrome key is a Ctrl chord — the chord's own key is
 # swallowed by the compositor but the Ctrl edge still comes through — so the operator pressing
 # Ctrl+Q to leave the desktop would first have answered "no" to a prompt they were reading. A
-# modifier edge means nothing to crab on its own (Shift for capital letters is roadmap work and would
-# read this same usage as STATE, not as a keystroke); it is ignored before any gate sees it.
+# modifier edge means nothing to crab on its own (Shift is read as STATE, `crab_shift_held`, and not as a
+# keystroke); it is ignored before any gate sees it.
 fn crab_key_is_modifier(u): i64 {
     if (u < 0xE0) { return 0; }
     if (u > 0xE7) { return 0; }
     return 1;
 }
-
-# =================================================================================================
-# ⇧ THE SHIFT LATCH (0.8.9) — the other half of a modifier edge
-# =================================================================================================
-#
-# ⭐⭐ crab COULD NOT WRITE A NAME CONTAINING A CAPITAL LETTER. `crab_key_char` has taken a `shift`
-# flag since the field was built and mapped `a..z -> A..Z` for it; its ONE production call site
-# passed a hard-coded `0`, under a comment reading *"there is no shift state on the wire yet"*. That
-# was true when it was written and had stopped being true: `crab_key_is_modifier` was added in 0.8.7
-# to stop crab ACTING on the forwarded edges, and its own comment already named this as the sequel —
-# *"Shift for capital letters is roadmap work and would read this same usage as STATE, not as a
-# keystroke."* This is that reading.
-#
-# ⭐ AND THE COMPOSITOR BUILT THIS DOOR ON PURPOSE. aethersafha 0.16.25 swallows a Ctrl chord whole,
-# but exempts the modifier keys' own edges — `aethersafha/src/input.cyr` says why in as many words:
-# *"These are FORWARDED to the client even while a chord is being swallowed: a client that wants
-# Shift state has no other way to learn it."* ⇒ Shift press and release both reach crab whether or
-# not Ctrl is held, so a chord can never desynchronise this latch.
-#
-# ⭐ AND IT CLOSES A SECOND RECORDED GAP THAT LOOKED UNRELATED. The batch-rename sheet advertises a
-# two-operator language — `#` is the sequence number, `*` is the original name — and **neither
-# character could be typed into its own input field**, because both live on the shifted number row
-# (`#` = Shift+3, `*` = Shift+8) and that row answered 0. A sheet describing a language its field
-# cannot produce is a worse failure than a missing feature, because the operator reads the
-# instruction and then cannot follow it.
-#
-# ⛔⛔ A MASK, NOT A BOOLEAN, AND THE DIFFERENCE IS A REAL SEQUENCE. Hold LeftShift, then hold
-# RightShift, then release LeftShift: a single flag cleared on that release and the operator — still
-# holding a shift key — would start typing lower case mid-word. Two keys, two bits, and the latch is
-# held while EITHER is down. `crab_key_is_modifier` already names all eight usages; these are the two
-# that mean upper case.
-#
-# ⚠ A LOST RELEASE STICKS, AND IT IS SELF-CORRECTING. The wire can drop an edge (the QEMU harnesses
-# learned this the hard way: a press and its release landing between two per-frame drains leave only
-# the release to be seen). A dropped RELEASE leaves the latch set and the next letters capitalised —
-# recovered by pressing and releasing a shift key once more. That is stated rather than defended
-# against with a timeout, because a timeout would be a second answer to "is shift down" and free to
-# disagree with the wire; see `crab_sb_focus_eff`'s lesson one file over.
-enum CrabShift {
-    CRAB_HID_LSHIFT = 0xE1;
-    CRAB_HID_RSHIFT = 0xE5;
-    CRAB_SHIFT_L    = 1;      # bit 0
-    CRAB_SHIFT_R    = 2;      # bit 1
-}
-
-var crab_shift_mask = 0;
-
-# @public — which latch bit usage `u` owns, or 0 if it is not a shift key.
-fn crab_shift_bit(u): i64 {
-    if (u == CRAB_HID_LSHIFT) { return CRAB_SHIFT_L; }
-    if (u == CRAB_HID_RSHIFT) { return CRAB_SHIFT_R; }
-    return 0;
-}
-
-# @public — fold one key edge into the latch. `edge` is 1 for a press, 0 for a release.
-# -> the mask after folding. A key that is not a shift key changes nothing.
-#
-# ⛔ IT IS HANDED THE **RAW** EDGE, NOT THE ONE `crab_key_is_modifier` HAS ALREADY SUPPRESSED. The
-# event loop zeroes a modifier's `kacts` so the press cannot answer a delete prompt — which is
-# correct, and which would also make every shift press look like a release to this function. ⇒ The
-# loop tracks the latch BEFORE the suppression, and that ordering is the whole correctness of it.
-fn crab_shift_track(u, edge): i64 {
-    var b = crab_shift_bit(u);
-    if (b == 0) { return crab_shift_mask; }
-    if (edge == 1) { crab_shift_mask = crab_shift_mask | b; }
-    else {
-        # ⛔⛔ AN UNPAIRED RELEASE IS NOT HYPOTHETICAL ON THIS STACK — IT IS MEASURED. The 2026-09-13
-        # QEMU run recorded in `docs/development/issues/archived/2026-09-13-aethersafha-claims-esc-tab-f10.md`
-        # found that *"a claimed key's release is forwarded while its press is not"* — the compositor
-        # swallows a press it acts on and `input_map` returns `IA_NONE` for the release, so the
-        # release goes through alone. A client counting arrivals concludes the key arrived.
-        # ⇒ The clear is a subtraction and it is GUARDED. Unguarded, one stray release turns mask 1
-        # into mask -1: `crab_shift_held` then answers 1 forever, every letter comes out capitalised,
-        # and no key is being held. Cleared this way it is simply a no-op, which is the only honest
-        # response to being told a key went up that was never down.
-        # ⚠ Subtraction rather than `& ~b` because Cyrius is known to have `&` and `|` here and the
-        # guard makes the two forms identical anyway.
-        if ((crab_shift_mask & b) != 0) { crab_shift_mask = crab_shift_mask - b; }
-    }
-    return crab_shift_mask;
-}
-
-# @public — is a shift key down right now? 1 = yes, and `crab_key_char` should answer upper case.
-fn crab_shift_held(): i64 {
-    if (crab_shift_mask != 0) { return 1; }
-    return 0;
-}
-
-# @public — the raw latch bits, for the suite: it is the two-key sequence that a boolean gets wrong.
-fn crab_shift_mask_now(): i64 { return crab_shift_mask; }
-
-# @public — drop the latch. ⚠ Not called from the event loop: there is no moment where crab knows
-# better than the wire does whether a key is held. It exists so the SUITE can start from a known
-# state, and so a future surface that genuinely owns the keyboard can reset it deliberately.
-fn crab_shift_clear(): i64 { crab_shift_mask = 0; return 0; }
 
 # ⭐⭐ HELD-KEY REPEAT (M2, *deferral #06* second half), AND IT NEEDED NO KERNEL CHANGE.
 # ⛔ AN EARLIER NOTE HERE CLAIMED IT WAS BLOCKED ON agnos FOR WANT OF A BOUNDED WAIT. THAT WAS WRONG,
@@ -286,29 +162,21 @@ fn crab_repeat_due(held_ms, since_last): i64 {
 
 # ⭐⭐ RESIZE POLICY (M2). The compositor ASKS via `WINDOW_CONFIGURE`; deciding whether to adopt the
 # ask is policy, and it lives here rather than in `main.cyr` for the reason this whole file exists —
-# nothing in `main.cyr` is reachable from a test. The plumbing (resize the surface, swap the shm
-# buffer, re-attach, re-commit) stays there because it is syscalls; the *decision* is here.
+# nothing in `main.cyr` is reachable from a test. What is then done is `crab_win_resize` (`src/window.cyr`).
 enum CrabWindow {
     CRAB_DIM_MAX = 4096;                 # per-axis sanity bound
-    # ⛔⛔ THIS WAS 16 MB ("the framebuffer's own size") AND THAT NUMBER WAS INVENTED, NOT DERIVED.
-    # QEMU found it: on a maximize the compositor asked for a full-screen surface, crab's policy said
-    # yes, and `setu_buf_create` then failed — because the kernel's shm caps are
-    #   `SHM_MAX_SIZE     = 2,097,152`  (2 MB)  — syscall `#71`, pmm-backed: ONE 2 MB page per buffer
-    #   `SHM_GPU_MAX_SIZE = 33,554,432` (32 MB) — syscall `#86`, one slot of the GPU carveout
-    # `setu_buf_create` asks `#86` first and falls back to `#71`, so **which cap applies depends on
-    # whether the machine has a GPU carveout — and under QEMU it does not.** A client cannot query
-    # which backing it got.
-    # ⇒ THE CAP HERE IS THE ABSURDITY BOUND, NOT THE ANSWER. It is the highest any backing could ever
-    # provide; the real arbiter is whether `setu_buf_create` succeeds, and `main.cyr` now survives a
-    # refusal instead of guessing. Guessing was the bug.
-    CRAB_SURFACE_BYTES_MAX = 33554432;   # agnos SHM_GPU_MAX_SIZE — the ceiling of any backing
+    # ⛔ THE ABSURDITY BOUND, NOT THE ANSWER. agnos gives one shared buffer 32 MB of a graphics card's memory (`#86`)
+    # or, where there is none, as under QEMU, 2 MB (`#71`), and a client cannot ask which. So the system is asked, by
+    # making the buffer: cylander does that, and takes the largest size of the same shape when it is refused.
+    # ⚠ An attached buffer past this is refused by aethersafha, and on Linux the client is dropped for it.
+    CRAB_SURFACE_BYTES_MAX = 33554432;   # agnos SHM_GPU_MAX_SIZE, and aethersafha's SURF_MAX_BYTES
 }
 
 # Byte size of a `w` x `h` BGRA surface, or **-1** when the extent is not one we will honour.
 #
 # ⛔ THE CAPS ARE NOT DEFENSIVE PADDING, THEY ARE WHAT MAKES OVERFLOW UNREACHABLE. `w * h * 4` on
 # attacker-or-compositor-supplied dimensions is a multiplication crab then uses to size a shm slot
-# and to bound a `setu_buf_write`. Bounding each axis at 4096 caps the product at 67 MB — far inside
+# and to bound the copy into it. Bounding each axis at 4096 caps the product at 67 MB — far inside
 # i64 — so there is no wrap to reason about, and the byte cap then bounds the slot itself.
 # ⚠ A `#86` GPU-visible slot is a scarce, system-wide resource: there are **16**. Honouring an absurd
 # ask would spend one on a surface nothing can composite.
@@ -368,10 +236,10 @@ enum CrabPointer {
 # you are about to answer for everything is the whole point.
 # ⚠ THIS PARAGRAPH GAVE A SECOND REASON THAT HAS SINCE EXPIRED, and it is corrected rather than
 # quietly dropped: it said `R` was *"unreachable on this stack"* because **shift is not on the wire**.
-# That was true at 0.8.7 and is false at 0.8.9 — `crab_shift_track` latches the forwarded Shift edges
+# That was true at 0.8.7 and is false since 0.8.9: Shift reaches crab (`crab_shift_held`)
 # and `R` is perfectly typeable now. ⇒ **The design does not change, because the reason that survives
 # is the one that was load-bearing anyway.** A capital is an invisible mode: `R` and `r` differ by a
-# key the operator is holding and the prompt cannot show. See `crab_shift_track`.
+# key the operator is holding and the prompt cannot show.
 #
 # ⛔ CANCEL IS Esc AND ONLY Esc, and it means what Esc already means on a running transfer: stop, and
 # for a copy-tree, clean up what was written. A collision prompt that also answered `c` would put
@@ -1104,32 +972,6 @@ fn crab_resize_wanted(cur_w, cur_h, ask_w, ask_h): i64 {
         if (ask_h == cur_h) { return 0; }
     }
     return 1;
-}
-
-# @public — give `surf` the extent `w` x `h` (`nb` bytes), over the shared buffer `held` when that already
-# holds `held_nb` == `nb` bytes and over a new one when it does not. -> the buffer to present from, or a
-# negative code with nothing changed: a refused size leaves the window exactly as it was.
-#
-# ⛔ `held` IS NOT CLOSED HERE, EVEN WHEN IT IS REPLACED (0.12.0). The compositor reads the id it was last
-# attached, every frame, until an ATTACH and a COMMIT name another. Until then crab closed the old buffer
-# first and drew the new frame after, so everything composited meanwhile read a slot that was gone, or, since
-# agnos gives a freed id to whoever asks next, another client's pixels. The caller closes it once the COMMIT
-# is out.
-# ⚠ THAT IS ONE FRAME'S WORTH, NOT NONE. A frame the compositor began before it took the COMMIT still reads
-# the old id, and agnos has no way to ask a channel what was received, so crab cannot wait for that. setu's
-# own client does the same there.
-# ⚠ The price is a second shm slot for the length of one frame; with none free the size is refused.
-fn crab_surface_refit(surf, held, held_nb, w, h, nb): i64 {
-    var buf = held;
-    if (nb != held_nb) {
-        buf = setu_buf_create(nb);
-        if (buf <= 0) { return 0 - 1; }
-    }
-    if (dh_surface_resize(surf, w, h) != DHANCHA_OK) {
-        if (buf != held) { setu_buf_close(buf); }
-        return 0 - 1;
-    }
-    return buf;
 }
 
 # ============================================================================================

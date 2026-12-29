@@ -1,0 +1,90 @@
+# crab's window — cylander's, with its events in the shape dhancha gives them.
+#
+# cylander has the connection, the buffers and the queue of events. crab draws, and decides what a key or a press
+# means. A file of its own, so that `tests/window.tcyr` can open a window on a desktop of its own and drive it.
+
+# What of the wheel's next detent has come so far, in 120ths.
+var crab_win_wheel = 0;
+# 1 when a Shift key was down at the last key event.
+var crab_win_shift = 0;
+
+# @public — what crab asks of its window.
+# ⭐ PREMULTIPLIED, UNCONDITIONALLY. crab's pixels are all of alpha 255, so they are premultiplied as they are, and
+# saying so lets the desktop put them on the screen with the GPU's shader (agnos `#92` op 0x01) and not with its copy
+# engine. ⛔ `tests/crab.tcyr` holds every pixel of the production render to it.
+# ⚠ NO REPEATS: crab makes its own, for the keys that move a selection and in the modes that allow it.
+fn crab_win_flags(): i64 { return CYL_PREMULTIPLIED | CYL_NO_REPEAT; }
+
+# @public — a window of `w` by `h`, or 0, and then `cyl_error_text` says why.
+# ⛔ aethersafha's, on Linux too: crab lists nothing there, and a Wayland window of empty panes would be a false
+# answer.
+fn crab_win_open(w, h): i64 {
+    return crab_win_is(cyl_open(CYL_SETU, "crab", "crab", w, h, 0, 0, crab_win_flags()));
+}
+
+# @public — `win` is crab's window from here on.
+fn crab_win_is(win): i64 {
+    crab_win_wheel = 0;
+    crab_win_shift = 0;
+    return win;
+}
+
+fn crab_win_event(kind, a, b): i64 {
+    var ev = dh_event_scratch(kind);
+    dh_event_set_payload(ev, a, b);
+    return ev;
+}
+
+# @public — the next event as dhancha has it; 0 when there is none now, and -6 once the desktop is gone, which is
+# final.
+# ⛔ It is good until the next call only: dhancha has one such event, and it is written over.
+# ⚠ A new size comes when everything before it has been handed out, and of several only the last.
+fn crab_win_poll(win): i64 {
+    var ev[72];
+    loop {
+        var r = cyl_next(win, &ev);
+        if (r == 0) { return 0; }
+        if (r < 0) { return 0 - 6; }
+        var kind = cyl_event_kind(&ev);
+        var v = cyl_event_value(&ev);
+        if (kind == CYL_EV_KEY) {
+            crab_win_shift = (cyl_event_mods(&ev) & CYL_SHIFT) != 0;
+            return crab_win_event(KEY, cyl_event_usage(&ev), v);
+        }
+        if (kind == CYL_EV_MOTION) { return crab_win_event(POINTER_MOVE, cyl_event_x(&ev), cyl_event_y(&ev)); }
+        if (kind == CYL_EV_BUTTON) { return crab_win_event(POINTER_BTN, cyl_event_code(&ev), v); }
+        if (kind == CYL_EV_WHEEL) {
+            crab_win_wheel = crab_win_wheel + v;
+            var n = crab_win_wheel / 120;
+            crab_win_wheel = crab_win_wheel - 120 * n;
+            if (n != 0) { return crab_win_event(POINTER_SCROLL, n, 0); }
+        }
+        if (kind == CYL_EV_FOCUS) { return crab_win_event(FOCUS, v, 0); }
+        if (kind == CYL_EV_CLOSE) { return crab_win_event(WINDOW_CLOSE, 0, 0); }
+        if (kind == CYL_EV_RESIZE) { return crab_win_event(WINDOW_CONFIGURE, cyl_event_x(&ev), cyl_event_y(&ev)); }
+    }
+    return 0;
+}
+
+# @public — is Shift down, as of the last key event? cylander keeps one bit for each of the two keys, and lets go of
+# both when the window loses the keyboard, because their releases then go to another one.
+fn crab_shift_held(): i64 { return crab_win_shift; }
+
+# @public — take the size the desktop asked for last, in the window and in `surf`: 0, and `cyl_width` and
+# `cyl_height` are what it got; or below 0, and nothing has changed.
+# ⚠ Smaller than was asked, in the same shape, where the system has no shared buffer that large: agnos gives 2 MB
+# without the memory of a graphics card.
+fn crab_win_resize(win, surf): i64 {
+    if (cyl_resize(win) < 0) { return 0 - 1; }
+    if (dh_surface_resize(surf, cyl_width(win), cyl_height(win)) != DHANCHA_OK) { return 0 - 1; }
+    return 0;
+}
+
+# @public — show the frame in `sds`, which is of the window's size: 0, or below 0 when there is nobody to show it to.
+# ⭐ A frame the desktop has no buffer for now is not lost: `cyl_next` offers it again.
+fn crab_win_present(win, sds): i64 {
+    var px = cyl_pixels(win);
+    if (px == 0) { return 0 - 1; }
+    memcpy(px, sd_surface_pixels(sds), 4 * cyl_width(win) * cyl_height(win));
+    return cyl_present(win);
+}
