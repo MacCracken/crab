@@ -7,13 +7,17 @@
 var crab_win_wheel = 0;
 # 1 when a Shift key was down at the last key event.
 var crab_win_shift = 0;
+# An event of crab's own, past all of dhancha's kinds: the desktop shows another theme. crab has it by then, so all the
+# event does is owe a frame (`crab_event_frame`).
+var CRAB_EV_THEME = 256;
 
 # @public — what crab asks of its window.
 # ⭐ PREMULTIPLIED, UNCONDITIONALLY. crab's pixels are all of alpha 255, so they are premultiplied as they are, and
 # saying so lets the desktop put them on the screen with the GPU's shader (agnos `#92` op 0x01) and not with its copy
 # engine. ⛔ `tests/crab.tcyr` holds every pixel of the production render to it.
 # ⚠ NO REPEATS: crab makes its own, for the keys that move a selection and in the modes that allow it.
-fn crab_win_flags(): i64 { return CYL_PREMULTIPLIED | CYL_NO_REPEAT; }
+# ⭐ THE DESKTOP'S THEME IS crab's (ADR 0001). crab has none of its own to choose, and no switch for it.
+fn crab_win_flags(): i64 { return CYL_PREMULTIPLIED | CYL_NO_REPEAT | CYL_THEME; }
 
 # @public — a window of `w` by `h`, or 0, and then `cyl_error_text` says why.
 # ⛔ aethersafha's, on Linux too: crab lists nothing there, and a Wayland window of empty panes would be a false
@@ -22,12 +26,20 @@ fn crab_win_open(w, h): i64 {
     return crab_win_is(cyl_open(CYL_SETU, "crab", "crab", w, h, 0, 0, crab_win_flags()));
 }
 
-# @public — `win` is crab's window from here on.
+# @public — `win` is crab's window from here on, 0 for none.
 fn crab_win_is(win): i64 {
     crab_win_wheel = 0;
     crab_win_shift = 0;
+    dh_window_focus_set(1);
+    # The first frame is in it already.
+    if (win != 0) { crab_win_theme(win); }
     return win;
 }
+
+# @public — draw in the theme that the desktop shows. 1 = done.
+# ⚠ 0 AND NOTHING CHANGES when the desktop does not say which (aethersafha before 0.19.1), or names one that a later
+# desktop has and crab does not know.
+fn crab_win_theme(win): i64 { return rupa_theme_set_active_name(cyl_theme(win)); }
 
 fn crab_win_event(kind, a, b): i64 {
     var ev = dh_event_scratch(kind);
@@ -59,7 +71,9 @@ fn crab_win_poll(win): i64 {
             crab_win_wheel = crab_win_wheel - 120 * n;
             if (n != 0) { return crab_win_event(POINTER_SCROLL, n, 0); }
         }
-        if (kind == CYL_EV_FOCUS) { return crab_win_event(FOCUS, v, 0); }
+        # The toolkit hears of it here: crab does not call `dh_dispatch`, which would tell it.
+        if (kind == CYL_EV_FOCUS) { dh_window_focus_set(v); return crab_win_event(FOCUS, v, 0); }
+        if (kind == CYL_EV_THEME) { crab_win_theme(win); return crab_win_event(CRAB_EV_THEME, 0, 0); }
         if (kind == CYL_EV_CLOSE) { return crab_win_event(WINDOW_CLOSE, 0, 0); }
         if (kind == CYL_EV_RESIZE) { return crab_win_event(WINDOW_CONFIGURE, cyl_event_x(&ev), cyl_event_y(&ev)); }
     }

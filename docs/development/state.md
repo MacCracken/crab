@@ -24,8 +24,14 @@
 
 ## Version
 
-**`VERSION` reads `0.12.1`** and the CHANGELOG header agrees, 2026-12-29. The commit, the tag and the push are the
+**`VERSION` reads `0.12.2`** and the CHANGELOG header agrees, 2026-12-29. The commit, the tag and the push are the
 operator's: re-run `git describe --tags` and `git log --oneline -3` before restating this.
+
+**0.12.2 contents — the desktop's colours, and where the keys go.** crab draws in the theme that the desktop says it shows. A
+marked file has a bar at its left edge (dhancha 0.15.0's marks) and no colour. `crab_keys_to` says once per frame what has the
+keys, and only that has the accent: a pane, the sidebar, the menu bar, a menu, the rename field, a question; none of it while
+another window has the keyboard. Host **354,376 B**, agnos **605,272 B** under DCE. **2590 / 0, 708 / 0, 330 / 0 and 162 / 0**,
+render_test 55.
 
 **0.12.1 contents — the window comes from cylander.** crab made its window's buffer and sent setu's messages
 itself; `src/window.cyr` takes both from [cylander](https://github.com/MacCracken/cylander) 0.2.1 now, and the Shift latch, the
@@ -1237,7 +1243,7 @@ on 2026-12-29. Each is that repo's cut for cyrius 6.7.24, the pin.
 Each is **commit-pinned in `cyrius.lock` — eleven**: the ten declared,
 plus sankoch 2.10.2, which chitra brings as its own `[deps.sankoch]`
 (`dist/sankoch-zlib.cyr`). ⛔ crab must not declare a `sankoch` stdlib leaf: its own would win and link
-the full codec set back. ⚠ rekha 1.3.1 still names sadish 0.12.1; dhancha 0.14.0 names 0.12.2, crab's own tag
+the full codec set back. ⚠ rekha 1.3.1 still names sadish 0.12.1; dhancha 0.15.0 names 0.12.2, crab's own tag
 wins, and `cyrius deps` says so in a note.
 ⭐ **GIT FIRST SINCE cyrius 6.7.6 — `path` IS A DEV OVERRIDE, NOT A WINNER.** A default build builds the
 tag and checks its pin; a `path` is read only under `CYRIUS_LOCAL=1` / `--local`. Measured on crab's
@@ -1272,14 +1278,14 @@ tag, clean; re-derive it rather than assuming it, since `path` is what makes it 
 | dep     | tag    | `path`?  | why crab needs it                                   |
 |---------|--------|----------|-----------------------------------------------------|
 | sadish  | 0.12.2 | dormant  | 2D vector — the surface everything else draws into; the flatten budget (0.7.x) dhancha needs. ⛔ moves WITH rekha; 0.12.2 differs from the 0.12.1 rekha names only in its PPM and `/dev/fb0` writers |
-| rupa    | 0.2.2  | dormant  | shared theme tokens + **`on-accent`** and contrast   |
+| rupa    | 0.2.3  | dormant  | shared theme tokens + **`on-accent`** and contrast   |
 | rekha   | 1.3.1  | dormant  | **the face** — `crab_face` opens `/fonts/default.ttf` through it; advances size every column. ⭐ the 1.x freeze of 0.9.0's surface (1.0.0); ⚠ 1.1.2 is a full audit (three out-of-bounds reads; faces it now refuses) |
 | kashi   | 1.5.0  | dormant  | CP437 8×16 glyph data for `dh_draw_text` (font=0), the fallback face. ⛔ **>= 1.1.0, hard** (`kashi_cp437_from_unicode`); 1.1.1's byte-sized buffers are −88,576 B |
-| dhancha | 0.14.0 | dormant  | widgets, `dh_list_new_h` (menu bar), `dh_theme_*`, the frame arena; one glyph per CHARACTER; ⭐ 0.10.5's CP437 map is kashi's; ⛔ 0.12.0: a polled event lasts until the next poll, and text draws at `DH_TEXT_EM` |
+| dhancha | 0.15.0 | dormant  | widgets, `dh_list_new_h` (menu bar), `dh_theme_*`, the frame arena; one glyph per CHARACTER; ⭐ 0.10.5's CP437 map is kashi's; ⛔ 0.12.0: a polled event lasts until the next poll, and text draws at `DH_TEXT_EM` |
 | chitra  | 1.4.2  | dormant  | **thumbnails** — PNG/JPEG/GIF/BMP decode. ⛔ **>= 1.4.0, hard**: `chitra_image_decode_budget_via` decodes in the memory crab hands it, which is what lets crab give it back. ⭐ 1.1.0+ brings sankoch's `zlib` profile, not all of sankoch |
-| setu    | 0.10.0 | dormant  | the wire to aethersafha, spoken by cylander — channel-band on agnos, reads `AGNOS_CHAN`. crab calls nothing of it |
+| setu    | 0.11.0 | dormant  | the wire to aethersafha, spoken by cylander — channel-band on agnos, reads `AGNOS_CHAN`. crab calls nothing of it |
 | takhti  | 0.1.0  | —        | aethersafha's clipboard, which cylander calls. crab does not copy or paste text |
-| cylander | 0.2.1 | dormant  | **the window** — connection, buffers, events, Shift. ⛔ after setu and takhti in the manifest; **>= 0.2.1, hard** (`CYL_PREMULTIPLIED`) |
+| cylander | 0.3.0 | dormant  | **the window** — connection, buffers, events, Shift. ⛔ after setu and takhti in the manifest; **>= 0.3.0, hard** (`CYL_THEME`, `CYL_PREMULTIPLIED`) |
 | daimon  | 2.6.0  | dormant  | **declared, NOT linked** — `modules = []`; reached over its HTTP API, loopback-only on agnos too since 2.4.4 (agnos >= 1.57.7). ✅ builds for agnos. ⭐ `/v1/files` since 2.5.4: index, tags, ratings, smart folders, duplicates; ranked search by words since 2.5.5 and by meaning since 2.5.6, given a word-vector table — opt-in (`--index-root`), no caller auth until 2.7.x. ⭐ tag verified by `cyrius deps` |
 
 ⚠ **This table sat at the 0.8-era tags (sadish `0.5.4`, rekha `0.3.7`, dhancha `0.9.29`, seven rows)
@@ -1341,7 +1347,9 @@ bundles are 472 KB and 552 KB of source at 0.12.0 / 1.1.0 (86 KB and 41 KB at 0.
 
 ## Tests
 
-- `tests/window.tcyr` (2026-12-29) — **127 assertions**: crab's window over a real setu connection, with the suite as the
+- `tests/accent.tcyr` (2026-12-29) — **708 assertions**: all of the accent is inside what has the keys, in four themes, four views
+  and eight states, and none is there without the keyboard; the marks, the A/B strip, the rename field.
+- `tests/window.tcyr` (2026-12-29) — **162 assertions**: crab's window over a real setu connection, with the suite as the
   desktop: the surface's flags, a frame compared to the byte, the order of events, Shift with both keys, one size for a whole
   drag, a frame without a buffer, the desktop's end. ⚠ On Linux; what only agnos does is under *Proven*.
 - ⭐ `tests/hardening.tcyr` (0.11.2) — **330 assertions** *(0.12.0; 251 at 0.11.4, 180 at 0.11.3, 176 at 0.11.2)*: the P(-1)
@@ -1603,8 +1611,8 @@ _None — top-level application._
 
 ## Next
 
-⭐ **As of 0.12.1 (2026-12-29), in the order the roadmap's ladder gives them:**
-0. ✅ **`0.12.1 · One window library`** — this one. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
+⭐ **As of 0.12.2 (2026-12-29), in the order the roadmap's ladder gives them:**
+0. ✅ **`0.12.2 · The desktop's colours`** — this one. ✅ `0.12.1 · One window library` before it. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
    directory be repositioned. ✅ `0.11.4 · Whole
    names` before it.
    ✅ `0.11.3 · dhancha 0.12.0` before it.

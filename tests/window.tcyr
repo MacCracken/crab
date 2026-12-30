@@ -11,6 +11,7 @@ var TW_PATH = "build/crab-window-test.sock";
 var tw_win = 0;
 var tw_desk = 0 - 1;                  # the desktop's end
 var tw_msg = 0;
+var tw_shows = 0;
 
 # A window of `w` by `h` on a desktop of our own. The desktop has already answered the CREATE_SURFACE to come.
 fn tw_open(w, h): i64 {
@@ -21,6 +22,8 @@ fn tw_open(w, h): i64 {
     sys_close(l);
     sys_unlink(TW_PATH);
     assert(c != 0, "a client connected");
+    # A desktop that has themes names the one it shows ahead of the answer; `tw_shows` = 0 for one that has none.
+    if (tw_shows != 0) { setu_send(tw_desk, setu_theme_into(tw_msg, 7, tw_shows)); }
     setu_send(tw_desk, setu_surface_created(7));
     tw_win = crab_win_is(cyl_open_over(CYL_SETU, c, "crab", "crab", w, h, 0, 0, crab_win_flags()));
     return tw_win;
@@ -125,8 +128,10 @@ fn t_events(): i64 {
     tw_is(POINTER_SCROLL, 0 - 3, 0, "three down are -3");
     setu_send(tw_desk, setu_input_focus(7, 0));
     tw_is(FOCUS, 0, 0, "the keyboard went elsewhere");
+    assert_eq(dh_window_focused(), 0, "and the toolkit knows, which draws no accent then");
     setu_send(tw_desk, setu_input_focus(7, 1));
-    return tw_is(FOCUS, 1, 0, "...and is back");
+    tw_is(FOCUS, 1, 0, "...and is back");
+    return assert_eq(dh_window_focused(), 1, "for the toolkit too");
 }
 
 fn t_shift(): i64 {
@@ -207,6 +212,48 @@ fn t_owed(surf): i64 {
     return assert_eq(tw_heard(), SETU_COMMIT, "...whole");
 }
 
+fn tw_theme(): i64 { return rupa_theme_name(rupa_theme_active()); }
+
+fn tw_shut(): i64 { sys_close(tw_desk); return cyl_close(tw_win); }
+
+# crab is in the desktop's theme, from its first frame on (ADR 0001).
+fn t_theme(): i64 {
+    test_group("window — the desktop's theme");
+    rupa_theme_set_active_name("mudra-dark");
+    tw_shows = "shanta-light";
+    assert(tw_open(380, 220) != 0, "a window on a desktop in shanta-light");
+    assert_streq(tw_theme(), "shanta-light", "⭐ crab has it before it draws");
+    assert_eq(crab_win_poll(tw_win), 0, "...and there is no event for it");
+    var surf = dh_surface_new(380, 220);
+    assert_eq(crab_win_present(tw_win, dh_surface_render(surf, 0)), 0, "a frame");
+    assert_eq(tw_heard(), SETU_CREATE_SURFACE, "the desktop is asked for a surface");
+    assert_eq(setu_msg_arg(tw_msg, 2) & SETU_SURF_THEME, SETU_SURF_THEME, "...and to say its theme");
+    setu_send(tw_desk, setu_theme_into(tw_msg, 7, "mudra-light"));
+    tw_is(CRAB_EV_THEME, 0, 0, "another theme is an event");
+    assert_streq(tw_theme(), "mudra-light", "⭐ and crab has it by then");
+    assert_eq(crab_event_frame(CRAB_EV_THEME), CRAB_FRAME_HARD,
+      "⛔ which owes a frame, or the window would keep its colours");
+    # ⚠ A name of a later desktop is no reason to lose the one that is there.
+    setu_send(tw_desk, setu_theme_into(tw_msg, 7, "tomorrow"));
+    tw_is(CRAB_EV_THEME, 0, 0, "one that crab does not know");
+    assert_streq(tw_theme(), "mudra-light", "...changes nothing");
+    setu_send(tw_desk, setu_input_focus(7, 0));
+    setu_send(tw_desk, setu_theme_into(tw_msg, 7, "shanta-dark"));
+    tw_is(FOCUS, 0, 0, "while another window has the keyboard");
+    tw_is(CRAB_EV_THEME, 0, 0, "crab hears of it too");
+    assert_streq(tw_theme(), "shanta-dark", "...and changes");
+    assert_eq(dh_window_focused(), 0, "without the keys coming back by that");
+    tw_shut();
+    # An older desktop says nothing, and crab is as it always was.
+    rupa_theme_set_active_name("mudra-dark");
+    tw_shows = 0;
+    assert(tw_open(380, 220) != 0, "a window on a desktop that has no themes");
+    assert_streq(tw_theme(), "mudra-dark", "the colours it has without one");
+    assert_eq(dh_window_focused(), 1, "a new window is taken to have the keys");
+    assert_eq(crab_win_is(0), 0, "no window is no fault");
+    return tw_shut();
+}
+
 fn t_end(): i64 {
     test_group("window — the end");
     setu_send(tw_desk, setu_close(7));
@@ -228,6 +275,7 @@ fn main(): i64 {
     t_resize(surf);
     t_owed(surf);
     t_end();
+    t_theme();
     return assert_summary();
 }
 

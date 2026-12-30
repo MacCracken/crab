@@ -1,6 +1,17 @@
-# Handoff — **0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
+# Handoff — **0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-12-29. `VERSION` reads 0.12.1 and the CHANGELOG header agrees.** The commit, the tag and the push are the operator's.
+> ⭐⭐ **2026-12-29. `VERSION` reads 0.12.2 and the CHANGELOG header agrees.**
+>
+> ## 0.12.2 — the desktop's colours, and where the keys go
+>
+> ⛔ **What changed underneath you:**
+> - **The accent is only on what the next key goes to**, and `crab_keys_to` (`src/ui.cyr`) says what that is, once per frame,
+>   after everything is built. A new popup has to get the focus there. `tests/accent.tcyr` fails on a pixel of it elsewhere.
+> - **Ask with `crab_ask`, tell with `crab_set_notice`.** The first puts the accent on the status line.
+> - **A mark is `dh_widget_set_marked`, beside an indent of `CRAB_STRIP`.** Never a background: that covers the cursor.
+> - **The rename field is a `TEXTINPUT` over crab's own buffer.** The keys still go to `crab_edit_*`.
+> - **The theme comes with `CYL_THEME`**, and a change of it is `CRAB_EV_THEME`, which only owes a frame.
+> - ⛔ **`dhancha` >= 0.15.0, `cylander` >= 0.3.0, `setu` >= 0.11.0.**
 >
 > ## 0.12.1 — the window comes from cylander
 >

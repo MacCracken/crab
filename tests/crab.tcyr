@@ -5919,8 +5919,8 @@ fn t_gallery(): i64 {
     assert(crab_render(gsurf, 0, rs) != 0, "the gallery renders");
     var gp = crab_pane_widget(0);
     assert_eq(dh_widget_kind(gp), GRID, "a gallery pane is a GRID — the same kind the grid view uses");
-    assert_eq(dh_grid_cell_h(gp), CRAB_GAL_CELL_H, "...with the TALLER gallery cell");
-    assert_eq(dh_grid_cell_w(gp), crab_gal_cell_w(), "...and the gallery cell width");
+    assert_eq(dh_grid_cell_h(gp), CRAB_GAL_CELL_H + CRAB_STRIP, "...with the TALLER gallery cell");
+    assert_eq(dh_grid_cell_w(gp), crab_gal_cell_w() + CRAB_STRIP, "...and the gallery cell width");
     assert_eq(dh_grid_count(gp), 3, "one cell per entry");
     # ⛔ A CACHED IMAGE GETS A CANVAS; A NON-IMAGE GETS THE RESERVED BAND. The band is reserved either
     # way so a cell does not change height when its thumbnail lands and the grid does not reflow

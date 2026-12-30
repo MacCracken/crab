@@ -66,12 +66,13 @@ modules = ["dist/sadish.cyr"]
 
 # rupa (रूप — form) — the shared desktop theme-token core. crab reads its tokens through dhancha's
 # `dh_theme_*` and names no colour of its own (ADR 0001).
+# 0.2.3 changed six colours, so that text on every ground clears 4.5:1.
 # ⛔ FLOOR >= 0.1.5, HARD: dhancha 0.9.20 binds `dh_theme_on_accent()` to `rupa_theme_on_accent`.
 # Against an older pin the toolkit references a function crab's own dep graph does not supply.
 [deps.rupa]
 git = "https://github.com/MacCracken/rupa.git"
 # path = "../rupa"
-tag = "0.2.2"
+tag = "0.2.3"
 modules = ["dist/rupa.cyr"]
 
 # rekha — scalable TrueType outlines. Since 0.9.0 crab draws with it: `crab_face` opens the
@@ -126,7 +127,7 @@ modules = ["src/font_data.cyr"]
 [deps.dhancha]
 git = "https://github.com/MacCracken/dhancha.git"
 # path = "../dhancha"
-tag = "0.14.0"
+tag = "0.15.0"
 modules = ["dist/dhancha.cyr"]
 
 # setu — the wire to aethersafha, which cylander speaks. On agnos it is the channel band (syscall #97 `chan_op`); it
@@ -135,7 +136,7 @@ modules = ["dist/dhancha.cyr"]
 [deps.setu]
 git = "https://github.com/MacCracken/setu.git"
 # path = "../setu"
-tag = "0.10.0"
+tag = "0.11.0"
 modules = ["dist/setu.cyr"]
 
 # takhti — the clipboard of aethersafha, for cylander. crab does not copy or paste text yet.
@@ -146,11 +147,11 @@ modules = ["dist/takhti.cyr"]
 
 # cylander — the window: connection, buffers, events. `src/window.cyr` is crab's side of it.
 # ⛔ `setu` and `takhti` before it, at the tags it names itself: it calls both.
-# ⛔ FLOOR >= 0.2.1, HARD: `CYL_PREMULTIPLIED`, and a key whose release was lost is let go of.
+# ⛔ FLOOR >= 0.3.0, HARD: `CYL_THEME`, the desktop's theme (setu 0.11.0).
 [deps.cylander]
 git = "https://github.com/MacCracken/cylander.git"
 # path = "../cylander"
-tag = "0.2.1"
+tag = "0.3.0"
 modules = ["dist/cylander.cyr"]
 
 # chitra (चित्र — image) — CPU raster decode (PNG/JPEG/GIF/BMP) for THUMBNAILS only. The preview's

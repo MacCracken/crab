@@ -1480,7 +1480,7 @@ fn main(): i64 {
                                 u = crab_ov_key_after(ovr);
                                 if (crab_op_waiting() == 1) {
                                     crab_ov_prompt(ovbuf, CRAB_OV_PROMPT_CAP, crab_op_ov_name(), crab_op_ov_all());
-                                    crab_set_notice(ovbuf);
+                                    crab_ask(ovbuf);
                                 } else { crab_clear_notice(); }
                             }
                             var sbon_k = crab_sidebar_shown(w, pv_open, sb_open);
@@ -1816,7 +1816,7 @@ fn main(): i64 {
                                         qdir = rpath; qbuf = rbuf; qsel = sel_r; qcnt = rn; qmk = rmarks;
                                     }
                                     var dprompt = crab_del_prompt(qdir, qbuf, qmk, qcnt, qsel, nmark);
-                                    crab_set_notice(dprompt);
+                                    crab_ask(dprompt);
                                     # ⭐ THE WIRE RECORDS WHAT THE OPERATOR WAS ASKED. The prompt is the
                                     # last thing between a keypress and an irreversible verb, and until
                                     # 0.9.3 nothing outside the screen knew what it said — so a prompt
@@ -2300,7 +2300,7 @@ fn main(): i64 {
                     # ⚠ 3 = "stopped, waiting for a collision answer" — not terminal and not progress.
                     if (cstep == 3) {
                         crab_ov_prompt(ovbuf, CRAB_OV_PROMPT_CAP, crab_op_ov_name(), crab_op_ov_all());
-                        crab_set_notice(ovbuf);
+                        crab_ask(ovbuf);
                         crab_say("crab: collision -- waiting for an answer\n");
                         frame_due = CRAB_FRAME_HARD;
                     }

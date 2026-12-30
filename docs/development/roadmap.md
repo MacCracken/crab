@@ -39,10 +39,9 @@ at the repo root — a design canvas with three directions, each drawn full-scre
    only which parts of the UI accent is permitted to tint. The light and dark shells in the canvas
    are two **compositor states**, not two crab settings. Any "add a dark mode toggle" request is out
    of scope by construction — see [ADR 0001](../adr/0001-compositor-owns-theming.md).
-   ⚠ **THERE IS NO WIRE, AND THE TITLE OVERSTATES WHAT SHIPS.** rupa's active theme is per-process
-   and defaults to MUDRA dark, so crab and aethersafha agree by **sharing a default**, not because
-   one hands the other a theme — no setu kind carries one. A compositor-driven theme change is a
-   rupa/setu question nobody has opened. ⭐ The invariant itself holds: crab names no colour
+   ⭐ **And since 0.12.2 it does.** The desktop says which theme it shows (setu 0.11.0's `SETU_THEME`, `CYL_THEME` in
+   cylander), and crab draws in that one, from the first frame on. Until then both only shared rupa's default,
+   MUDRA dark. A desktop that does not say leaves crab with that. ⭐ The invariant itself holds: crab names no colour
    (`grep -nE '0x[0-9A-Fa-f]{6}' src/ui.cyr` → 0, against 24 `dh_theme_*` calls).
 
    matched affordances would exist only in one of them. One result model that list, grid, columns and
@@ -63,6 +62,8 @@ at the repo root — a design canvas with three directions, each drawn full-scre
   `on-accent`, and all four grounds clear the WCAG AA floor. ⚠ **The trap that outlives the answer**:
   on MUDRA dark `on-accent` is the *same value as `bg`*, so "this pane has no on-accent pixels"
   cannot be written as a pixel check — it finds background. `render_test` says so at the call site.
+  ⭐ And what the accent may mark is settled too (operator, 2026-12-26): where the keys go, and nothing else. A marked
+  file has a bar at its left edge instead. `tests/accent.tcyr` holds every frame to it.
 - ⛔ **Open: what does the app do about a layout the canvas never drew?** Every artboard is
   1280×768 or 420×560. crab now runs at both, and at 380×220, and accepts anything up to 4096. The
   small-window ratification answered one case by deriving a rule; the rest of the canvas is still
@@ -242,6 +243,7 @@ Everything else in M1–M6 is done. These are the survivors, each with its reaso
 | ✅ | **0.11.4 · Whole names** | *(a repair)* a name of up to 255 bytes lists, opens, renames, deletes, copies and moves as itself; a delete aimed at a long name no longer removes a sibling named its first 62 bytes | — | **shipped** ⭐ *the same keystrokes under QEMU: 0.11.3 deleted the sibling, 0.11.4 deletes the file; about +1.0 MB of heap at full use* |
 | ✅ | **0.12.0 · Whole names in folders** | copy or delete a folder whose tree holds names of up to 255 bytes; browse pictures without running out of them; ask the program its version with `--version` | — | **shipped** ⭐ *agnos 1.57.18 lets a directory be repositioned, chitra 1.4 decodes in memory crab can give back; on cyrius 6.7.24* |
 | ✅ | **0.12.1 · One window library** | *(a repair)* a window larger than the system has a buffer for shows a smaller picture and not the old one; Shift and a held arrow key are let go of when another window takes the keyboard | — | **shipped** ⭐ *the window is cylander's, as in puka, jalwa and thoth* |
+| ✅ | **0.12.2 · The desktop's colours** | *(a repair)* crab is in the desktop's theme; a marked file has a bar at its left and is seen under the cursor; the accent is on what the next key goes to, a question included | — | **shipped** ⭐ *every frame held to it: 708 assertions on the pixels, in four themes* |
 | ✅ | **0.10.3 · Names measured by character** | **see a non-ASCII name cut where it should be** — `Über.txt` fits an eight-cell column unmarked, `—` is one cell, and a cut never strands half a character before the `~` | — | **shipped** ⭐ *one reader (`crab_char_adv` = `dh_text_decode` + the draw's per-arm advance) for both loops; the fixture face grew a mapped `Ü` because an all-`.notdef` face could not tell the scalar from its lead byte* · ⭐ *and the release ships under `CYRIUS_DCE=1` — 878,376 B on the target* |
 | | **0.13.0 · Assisted search** (M8) | ask in words and get ranked results that say **why** they matched | ⭐ **daimon ranks files and says why** — by words, and since 2.5.6 by meaning when it is given a word-vector table; ⛔ no such table ships with agnos · ⛔ and every M7 gate above | the query bar, the MATCH column, WHY IT MATCHED / APPEARS IN, dupes-in-set, and `SAVE AS → Smart folder…` |
 | ✅ | **0.9.6 · A drag cannot outlive its listing** | *(a fix release)* drag without a drop moving a file a prompt was asking about | — | **shipped** ⛔⛔ *two data-loss defects: no modal gate on the drop, and a row index that outlived its listing* |
@@ -560,7 +562,7 @@ Pulled out of M1–M4 when those sections collapsed, because each still governs 
   2026-08-27. dhancha tracks a press as a **widget pointer**, and crab rebuilds its whole tree every
   frame with the arena rewinding underneath it. crab tracks **pane index + row index** instead.
   ⚠ **It cost three dhancha features**: `dh_dispatch` itself, drag (`_dh_drag_src`) and `TEXTINPUT`
-  (a per-widget buffer on an arena'd widget — 0.7.5 owns the edit buffer instead). **Three features,
+  (a per-widget buffer on an arena'd widget — 0.7.5 owns the edit buffer instead, and since 0.12.2 a `TEXTINPUT` draws it). **Three features,
   one assumption: a retained tree.** ⭐ **dhancha 0.9.24 fixed the CAUSE** with stable widget keys
   (`dh_widget_set_key` + `dh_surface_set_root` re-binding), so all three are usable under an arena
   now — and crab uses none of them. Adopting `dh_dispatch` would relitigate the ruling, which is the

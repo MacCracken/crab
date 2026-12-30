@@ -265,6 +265,10 @@ enum CrabCol {
     # ~7 visible list rows that is 3x the entries on screen, which is the whole point.
     CRAB_GRID_CELL_H  = 26;
     CRAB_GRID_GAP     = 6;
+    # ⭐ THE STRIP OF THE MARKS, at the left of every row and cell: a bar of 2 px, and 1 px before the highlight.
+    # ⛔ IT COSTS THE NAMES NOTHING. In a list it is one half of `CRAB_PANE_GAP`, of which the panes left all 6 px
+    # unused at the window's right edge; in a grid it is one half of the gap between the cells.
+    CRAB_STRIP        = 3;
     # ⭐ THE STATUS LINE'S OWN HEIGHT, NAMED (0.9.1) — it was a literal 22 at its one call site, and
     # the door below is square in it, so the two had to stop being independent numbers.
     CRAB_STATUS_H     = 22;
@@ -691,15 +695,14 @@ fn crab_row(col, spec, ncols, namew, name, is_dir, size, mtime, marked): i64 {
     # through. This deletion is the point of the port: the rule lived in three apps, now it lives once.
     dh_widget_set_bg(row, 0 - 1);
     dh_widget_set_pref(row, 0, 26);
-    # ⭐⭐ A MARKED ROW IS TINTED, NOT PREFIXED (M4 multi-select). A marker character would be
-    # unambiguous but it steals a column from the NAME cell, which at the shipped window is 14
-    # characters wide — and the names it would truncate are exactly the ones the operator marked.
-    # `DH_W_FG` (dhancha 0.9.20) costs no width.
-    # ⛔ AND IT YIELDS TO THE SELECTION, WHICH IS CORRECT AND NOT A BUG. dhancha treats a widget's
-    # own `fg` as a PREFERENCE and the focused selection's `on-accent` as a legibility GUARANTEE, so
-    # the marked row under the cursor renders in on-accent rather than accent-on-accent — which is
-    # the one combination that would be invisible. The toolkit already settled this at 0.9.20.
-    if (marked != 0) { dh_widget_set_fg(row, dh_theme_accent()); }
+    # ⭐⭐ A MARKED ROW HAS A BAR AT ITS LEFT EDGE (operator, 2026-12-29), NOT A PREFIX AND NO COLOUR. A marker
+    # character would steal a column from the NAME cell, which at the shipped window is 14 characters wide — and
+    # the names it would cut are exactly the ones the operator marked. The bar has a strip of its own: `CRAB_STRIP`.
+    # ⛔ UNTIL 0.12.2 THE NAME WAS IN THE ACCENT, which says where the keys go and nothing else now. ⇒ And a marked
+    # row under the cursor did not look marked: its text had to be in the ink that is read on the accent. ⚠ The bar
+    # stands beside the highlight for that reason. On it, it was dark on the accent next to a dark sidebar.
+    dh_widget_set_indent(row, CRAB_STRIP);
+    dh_widget_set_marked(row, marked);
 
     # NAME — the remainder column. A directory keeps its trailing '/', which is why the marker is
     # appended to the truncated text rather than being a column of its own.
@@ -774,15 +777,15 @@ enum CrabPaneState {
 # ⛔ IT SHOWS EXACTLY WHAT A LIST ROW'S NAME COLUMN SHOWS, and that is the point rather than a
 # limitation. The grid trades the SIZE and MODIFIED columns for entries-per-screen; a cell that
 # tried to keep them would be a list row with extra steps and would fit two per pane.
-# ⚠ A MARKED CELL KEEPS ITS BACKGROUND, exactly as a marked row does — and for the same reason the
-# row's comment gives: dhancha paints selection and focus from the container's own state, so a cell
-# that set a background unconditionally would paint over the toolkit's highlight and the selection
-# would silently stop showing. Only a marked cell sets one.
+# ⚠ NO BACKGROUND, MARKED OR NOT: dhancha paints the selection from the container's own state, and a cell with a
+# background covers it. A marked one had the accent for its background until 0.12.2, so the cursor on it could not be
+# seen. It has the bar of a marked row.
 # ⚠ `dh_falloc`, not `alloc`: `dh_widget_set_text` stores the pointer without copying, so the string
 # must die with the widget — one frame.
 fn crab_grid_cell(g, rec, is_dir, marked): i64 {
     var cell = dh_widget_new(LABEL);
-    if (marked == 1) { dh_widget_set_bg(cell, dh_theme_accent()); }
+    dh_widget_set_indent(cell, CRAB_STRIP);
+    dh_widget_set_marked(cell, marked);
     var chars = crab_col_chars(crab_grid_cell_w());
     var disp = crab_cell_buf(rec);
     # ⚠ The trailing `/` marks a directory, as in the list. Its cell is reserved BEFORE the name is cut,
@@ -810,7 +813,8 @@ fn crab_grid_cell(g, rec, is_dir, marked): i64 {
 fn crab_gal_cell(g, dirpath, rec, is_dir, marked): i64 {
     var cell = dh_widget_new(BOX);
     dh_widget_set_layout(cell, BOX_V);
-    if (marked == 1) { dh_widget_set_bg(cell, dh_theme_accent()); }
+    dh_widget_set_indent(cell, CRAB_STRIP);
+    dh_widget_set_marked(cell, marked);
     var pix = 0;
     var tstate = CRAB_TH_NONE;
     # ⚠ `== CRAB_KIND_FILE`, NOT `== 0`. It means the same today and says what it means: a thumbnail
@@ -2347,6 +2351,9 @@ fn crab_switcher(parent, which): i64 {
     # this widget needs no model state of its own, and why it cannot drift out of step with the
     # pane it labels: there is only one number.
     dh_list_select(sw, which);
+    # ⚠ THE CURRENT CELL SAYS ITS OWN INK. The strip never has the keys, so its highlight is the muted one, and the
+    # header around it may be in the accent, whose ink cannot be read on that.
+    dh_widget_set_fg(dh_list_row_at(sw, which), dh_theme_ink());
     dh_widget_add_child(parent, sw);
     return sw;
 }
@@ -2509,7 +2516,9 @@ fn crab_mark_clear(marks, count): i64 {
 # M4 — THE EDIT BUFFER. Typing a name, owned by crab.
 # =================================================================================================
 #
-# ⛔⛔ crab DOES NOT USE dhancha's `TEXTINPUT`, AND THIS IS THE THIRD FEATURE WITH THE SAME MISMATCH.
+# ⚠ SINCE 0.12.2 THE FIELD THAT SHOWS IT IS A `TEXTINPUT`, over this buffer (`dh_text_attach`, made for an app that
+# builds its tree again for every frame). The keys still come here. What follows is why the buffer is crab's.
+# ⛔⛔ crab DID NOT USE dhancha's `TEXTINPUT`, AND THIS WAS THE THIRD FEATURE WITH THE SAME MISMATCH.
 # `dh_text_new` allocates its buffer with the GLOBAL allocator so it survives frames — but the
 # WIDGET holding it is `dh_falloc`'d and dies at every `dh_frame_begin`. So an immediate-mode app
 # that rebuilds its tree each frame must call `dh_text_new` each frame, and each call leaks a fresh
@@ -3031,15 +3040,38 @@ fn crab_col_ctx(parent, title, buf, count, sel): i64 {
     return lst;
 }
 
+# ⭐⭐ WHO HAS THE KEYS, ONCE PER FRAME AND LAST (0.12.2). Everything is built by now, and what stands on top takes them:
+# the panes or the sidebar, then the menu bar, an open menu, the field of the sheet, and a question above all.
+# ⛔ UNTIL THEN AN OPEN MENU WAS DRAWN MUTED OVER A PANE IN THE ACCENT, the wrong way round.
+# `hdr` and `lst` are the driven pane's. Its header has the accent only while the keys really go to that pane, and with
+# it the ink that is read on the accent: the path was 1.27:1 on it in MUDRA dark. ⚠ Beside another pane it keeps a muted
+# header otherwise, because the verbs still act there; alone it needs none.
+# -> the widget that has the keys, or 0.
+fn crab_keys_to(hdr, lst, solo, status): i64 {
+    if (crab_mblst != 0) { dh_focus_set(crab_mblst); }
+    if (crab_mlst != 0) { dh_focus_set(crab_mlst); }
+    if (crab_fieldw != 0) { dh_focus_set(crab_fieldw); }
+    if (crab_asking == 1) { dh_focus_set(status); }
+    if (dh_has_keys(status) == 1) { crab_accent_on(status); }
+    if (dh_has_keys(lst) == 1) { crab_accent_on(hdr); }
+    elif (solo == 0) { dh_widget_set_bg(hdr, dh_theme_line()); }
+    return dh_focus_get();
+}
+
+# ⛔ The ink with the ground, always: the ordinary one cannot be read on the accent.
+fn crab_accent_on(w): i64 {
+    dh_widget_set_bg(w, dh_theme_accent());
+    return dh_widget_set_fg(w, dh_theme_on_accent());
+}
+
 # ⚠ `dh_list_add` pins each row's flex to 0 for us; flex rows would share the viewport instead of
 # overflowing it, and a list whose content exactly fills the viewport never scrolls.
 fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, state, solo, marks, view): i64 {
     var col = dh_widget_new(BOX);
     dh_widget_set_layout(col, BOX_V);
-    dh_widget_set_pref(col, panew, 0);
+    dh_widget_set_pref(col, panew + CRAB_STRIP, 0);
     dh_widget_set_bg(col, dh_theme_panel());   # pane column surface
-    var hc = dh_theme_panel();                 # pane header bar
-    if (active != 0) { hc = dh_theme_accent(); }   # accent when this pane is focused
+    var hc = dh_theme_panel();                 # pane header bar; the driven pane's gets its colour in `crab_keys_to`
     # ⚠ WHEN ONLY ONE PANE IS ON SCREEN THE HEADER MUST SAY WHICH ONE IT IS. Two panes distinguish
     # themselves by being side by side; one pane cannot, and the operator switching with Left/Right
     # would otherwise see the path change with no way to tell A from B — worse than two panes,
@@ -3055,6 +3087,7 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
         var hbox = dh_widget_new(BOX);
         dh_widget_set_layout(hbox, BOX_H);
         dh_widget_set_bg(hbox, hc);
+        dh_widget_set_indent(hbox, CRAB_STRIP);
         dh_widget_set_pref(hbox, 0, 28);
         dh_widget_set_flex(hbox, 0);
         crab_swlst = crab_switcher(hbox, which);
@@ -3067,6 +3100,7 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
     } else {
         var hdr = dh_widget_new(LABEL);
         dh_widget_set_bg(hdr, hc);
+        dh_widget_set_indent(hdr, CRAB_STRIP);     # the path stands above the names
         dh_widget_set_pref(hdr, 0, 28);
         # ⚠ `dh_falloc`, not `alloc`: `dh_widget_set_text` stores the pointer without copying, so
         # this string must live exactly as long as the widget does — one frame.
@@ -3113,7 +3147,7 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
         var cellw = crab_grid_cell_w();
         var cellh = CRAB_GRID_CELL_H;
         if (view == CRAB_VIEW_GALLERY) { cellw = crab_gal_cell_w(); cellh = CRAB_GAL_CELL_H; }
-        var grd = dh_grid_new(cellw, cellh, CRAB_GRID_GAP);
+        var grd = dh_grid_new(cellw + CRAB_STRIP, cellh + CRAB_STRIP, CRAB_GRID_GAP - CRAB_STRIP);
         dh_widget_set_flex(grd, 1);
         var gi = 0;
         while (gi < count) {
@@ -3131,6 +3165,7 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
             var gnote = crab_pane_state_label(state);
             if (load8(gnote) != 0) {
                 var gc = dh_widget_new(LABEL);
+                dh_widget_set_indent(gc, CRAB_STRIP);
                 dh_widget_set_text(gc, gnote);
                 dh_grid_add(grd, gc);
                 dh_widget_set_inert(gc, 1);
@@ -3145,6 +3180,7 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
     # ⛔ THE COLUMN HEADER SITS OUTSIDE THE LIST, which is what keeps it from scrolling away and from
     # ever being a selectable row. A header the operator can select is a file that does not exist.
     var chdr = dh_table_header(spec);
+    dh_widget_set_indent(chdr, CRAB_STRIP);
     dh_widget_set_pref(chdr, 0, 18);
     dh_widget_set_flex(chdr, 0);
     dh_table_cell(chdr, spec, 0, "NAME");
@@ -3175,6 +3211,7 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
         var note = crab_pane_state_label(state);
         if (load8(note) != 0) {
             var nrow = dh_table_row(spec);
+            dh_widget_set_indent(nrow, CRAB_STRIP);
             dh_widget_set_bg(nrow, 0 - 1);
             dh_widget_set_pref(nrow, 0, 26);
             dh_table_cell(nrow, spec, 0, note);
@@ -3206,9 +3243,14 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
 # ⚠ CLEARED BY THE NEXT KEYPRESS, not by a timer. crab has no clock in the render path and a notice
 # that lingers past the action it describes is worse than none.
 var crab_notice = 0;
+# 1 while what it says is a question that the next key answers.
+var crab_asking = 0;
 
-fn crab_set_notice(s): i64 { crab_notice = s; return 0; }
-fn crab_clear_notice(): i64 { crab_notice = 0; return 0; }
+fn crab_set_notice(s): i64 { crab_notice = s; crab_asking = 0; return 0; }
+fn crab_clear_notice(): i64 { crab_notice = 0; crab_asking = 0; return 0; }
+# @public — ask `s` in the status line. ⛔ THE KEYS GO TO IT until it is answered, so the accent does too: the row that
+# "delete this?" is about must not look like the one the next key moves.
+fn crab_ask(s): i64 { crab_notice = s; crab_asking = 1; return 0; }
 fn crab_get_notice(): i64 { return crab_notice; }
 
 # =================================================================================================
@@ -3504,6 +3546,9 @@ fn crab_hit_root(): i64 { return crab_root; }
 
 # @public — the rename/batch SHEET for the frame just rendered, or 0 if none was built.
 fn crab_sheet_widget(): i64 { return crab_shlst; }
+# @public — the field in it, or 0.
+fn crab_field_widget(): i64 { return crab_fieldw; }
+var crab_fieldw = 0;
 var crab_llst = 0;
 var crab_rlst = 0;
 # ⚠ The A/B strip's list. ⛔⛆ THIS SAID "no caller in `src/` and is NOT hit-tested" AND BOTH HALVES
@@ -3904,7 +3949,7 @@ fn crab_tray_h(opname, oprate): i64 {
 #
 # ⛔⛔ crab NAMES NO COLOUR ON THE BAR, AND THAT IS THE WHOLE REASON `PROGRESS` IS A dhancha WIDGET
 # RATHER THAN A BOX crab TINTS ITSELF. A bar built here from two coloured boxes would have crab
-# writing `dh_theme_accent()` into its own source — the exact thing ADR 0001 forbids, and the first
+# writing a colour for it into its own source — the exact thing ADR 0001 forbids, and the first
 # step toward crab carrying a palette.
 # ⛔ AND THE BAR GOES IN A `BOX_V`. In a `BOX_H` its `pref_h` is the CROSS axis, where ALIGN_STRETCH
 # fills the row height and ignores it — the bar would silently become as tall as its row.
@@ -4058,6 +4103,7 @@ fn crab_overlay(root, w, h, menuopen, menux, menuy, menusel, mcount, misdir, mma
         crab_mlst = m;
     } else { crab_mlst = 0; }
     crab_shlst = 0;
+    crab_fieldw = 0;
     if (editopen != 0) {
         # ⚠ A SHEET, NOT A ROW-ALIGNED FIELD. Inline-over-the-row is what the canvas draws, but it
         # needs the row's laid-out rect, and the row is rebuilt after this runs. A pinned sheet is
@@ -4071,26 +4117,16 @@ fn crab_overlay(root, w, h, menuopen, menux, menuy, menusel, mcount, misdir, mma
         dh_widget_set_pref(lab, 0, 20);
         dh_widget_set_text(lab, editlabel);
         dh_widget_add_child(sh, lab);
-        var fld = dh_widget_new(LABEL);
+        # ⭐ A `TEXTINPUT` OVER crab's OWN BUFFER, so the caret is the toolkit's: in the accent, and not there when
+        # the window has no keys. It was a `_` put into the name, which `my_file` has of its own, and a name longer
+        # than the sheet ran out of it with the caret; the toolkit scrolls it.
+        var fld = dh_widget_new(TEXTINPUT);
         dh_widget_set_pref(fld, 0, 24);
         dh_widget_set_bg(fld, dh_theme_widget());
-        # ⚠ The caret is drawn INTO the string, because crab owns the buffer rather than dhancha —
-        # see the ⛔ on `crab_edit_buf`. `_` at the caret is the CP437 font's most legible marker.
-        var eb = dh_falloc(CRAB_EDIT_CAP + 4);
-        var ei2 = 0;
-        var ec = crab_edit_caret();
-        var el = crab_edit_len();
-        var src = crab_edit_buf();
-        var o2 = 0;
-        while (ei2 < el) {
-            if (ei2 == ec) { store8(eb + o2, 95); o2 = o2 + 1; }
-            store8(eb + o2, load8(src + ei2)); o2 = o2 + 1;
-            ei2 = ei2 + 1;
-        }
-        if (ec >= el) { store8(eb + o2, 95); o2 = o2 + 1; }
-        store8(eb + o2, 0);
-        dh_widget_set_text(fld, eb);
+        dh_text_attach(fld, crab_edit_buf(), CRAB_EDIT_CAP, crab_edit_len());
+        dh_text_select(fld, crab_edit_caret(), crab_edit_caret());
         dh_widget_add_child(sh, fld);
+        crab_fieldw = fld;
         var hint = dh_widget_new(LABEL);
         dh_widget_set_pref(hint, 0, 18);
         dh_widget_set_fg(hint, dh_theme_mute());
@@ -5771,6 +5807,7 @@ fn crab_render(surf, font, rs): i64 {
     # ⚠ Re-established every frame on purpose: `dh_frame_begin` rewinds the arena AND drops dhancha's
     # retained widget pointers (the 0.9.15 contract), so focus cannot survive a frame and must be
     # restated from app state — the same reason the pane scroll offsets round-trip.
+    # ⚠ What is built on top of both takes it from them: `crab_keys_to`, after the overlay.
     if (sbfocus == 1) {
         if (crab_sblst != 0) { dh_focus_set(crab_sblst); }
     }
@@ -5856,6 +5893,7 @@ fn crab_render(surf, font, rs): i64 {
     # from a previous frame would otherwise survive into a layout that built no overlay.
     crab_mlst = 0;
     crab_shlst = 0;
+    crab_fieldw = 0;
     # ⭐ THE DESTINATION MODEL FOR THIS FRAME, before anything can ask how long `Go` is.
     crab_go_model(load64(rs + CRAB_RS_PLACES), load64(rs + CRAB_RS_PLACEN),
       load64(rs + CRAB_RS_VOLS), load64(rs + CRAB_RS_VOLN));
@@ -5863,6 +5901,9 @@ fn crab_render(surf, font, rs): i64 {
         crab_overlay(root, w, h, menuopen, menux, menuy, menusel, mcnt, misdir,
           crab_mark_count(mmk, mcnt), mname, editopen, editlabel, mbdrop);
     } else { crab_mlst = 0; }
+    var khdr = crab_lhdr; var klst = llst;
+    if (active_pane == 1) { khdr = crab_rhdr; klst = rlst; }
+    crab_keys_to(khdr, klst, twopanes == 0, status);
 
     # ⚠ RECORDED FOR HIT-TESTING, and refreshed here every frame — see the ⛔ on `crab_root`.
     crab_root = root;

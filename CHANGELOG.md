@@ -2,6 +2,46 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2] — 2026-12-29 — the desktop's colours, and where the keys go
+
+> The desktop's rule (aethersafha, 2026-12-26): the accent marks where the keys go, and nothing else.
+
+### What an operator sees
+
+- **crab is in the desktop's theme**, from its first frame on, and changes with it (aethersafha 0.19.1 and later). It was in MUDRA dark on
+  every desktop. There is still no switch for it in crab: the desktop decides ([ADR 0001](docs/adr/0001-compositor-owns-theming.md)).
+- **A marked file has a bar at its left edge** (operator, 2026-12-29), in the list, the grid and the gallery. Its name was in the
+  accent, and in the grid its whole cell. ⚠ With the cursor on a marked file you could not see the mark in the list, nor the
+  cursor in the grid; both are seen now. Names have as much room as before.
+- **The path in the header of the driven pane can be read.** It was pale on the accent, 1.27:1 in MUDRA dark.
+- **The accent moves with the keys.** An open menu has it and the pane under it does not; until now it was the other way round. The
+  same goes for the menu bar, the sidebar and the rename field.
+- **A question has it too**: "delete …?" and "… exists" stand on the accent in the status line until they are answered, because the
+  next key goes to them and not to the pane.
+- **When another window has the keyboard, crab shows no accent at all.** The cursor's row stays, muted.
+- **The rename field has a real caret**, and a name longer than the field scrolls. The caret was a `_` put into the name, which
+  looked like part of `my_file`, and a long name ran out of the field with it.
+- **The transfer bar and the volumes' bars are grey.**
+
+### Changed
+
+- dhancha 0.14.0 → 0.15.0, which has the marks and knows whether the window has the keyboard. cylander 0.2.1 → 0.3.0 and setu
+  0.10.0 → 0.11.0, which say the desktop's theme. rupa 0.2.2 → 0.2.3.
+- Under `CYRIUS_DCE=1` 350,216 → **354,376 B** on Linux, 601,104 → **605,272 B** on agnos.
+- `crab_keys_to` says once per frame, after everything is built, what has the keys. `crab_ask` is `crab_set_notice` for a question.
+- A pane is 3 px wider, out of the 6 that were empty at the window's right edge, and each row begins with them. A cell of the grid
+  takes them from the gap between the cells.
+
+### Tests
+
+`tests/accent.tcyr` is new, 708 assertions on the pixels of the production render: in each of the four themes, in the list, the grid,
+the gallery and the columns, for each of the eight things that can have the keys, all of the accent is inside that one, and there is
+none without the keyboard. 21 faults put in on purpose each make it fail. `tests/window.tcyr` is 162, from 127: the theme before the first frame,
+a change of it, a name crab does not know, and a desktop that says none.
+
+Under QEMU on agnos 1.59.0 with the desktop of the same day: crab goes through all four themes with it, and twelve of agnos's fourteen checks for crab pass. `crab-door-test` and
+`crab-drop-test` could not measure one step each, and it is the same step with 0.12.1. Not checked: hardware.
+
 ## [0.12.1] — 2026-12-29 — the window comes from cylander
 
 > The commit, the tag and the push are the operator's.
