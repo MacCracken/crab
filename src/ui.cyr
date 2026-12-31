@@ -6,6 +6,7 @@
 # Include with the dhancha/sadish/rekha/kashi deps.
 
 include "src/path.cyr"
+include "src/folders.cyr"
 
 # ⭐⭐ EVERY PER-FRAME ALLOCATION IN THIS FILE GOES THROUGH `dh_falloc` (0.6.0-dev), NOT `alloc`.
 # `dh_falloc` draws from the arena `dh_frame_arena_set` installed and `dh_frame_begin` rewinds — so a
@@ -905,18 +906,19 @@ fn crab_pane_state_label(state): i64 {
 # ⚠ Bounded like every other string helper here — `path` is crab's own joined path, but it is the
 # same buffer descent grows, and the 0.5.0 P-1 was in exactly that family.
 # =================================================================================================
-# M6 — THE SIDEBAR (PLACES).
+# M6 — THE SIDEBAR: the places as a tree of folders, and the volumes below it.
 # =================================================================================================
 #
-# ⛔⛔ NO dhancha GATE. The roadmap carried *"Gate: dhancha TREE widget"* for this and it was the
-# FIFTH false gate: `LIST` gives scroll, selection and a toolkit-painted highlight, `DH_FLAG_INERT`
-# gives a section header the keyboard steps over, and padding gives indent. Nothing was missing.
+# ⛔⛔ THE PLACES ARE A TREE, AS THE CANVAS DRAWS THEM (1a, "tree sidebar": `projects` is open, with `cyrius` and `agnos`
+# below it). From 0.8.0 to 0.12.2 they were a flat list, and this comment called the roadmap's "Gate: dhancha TREE widget"
+# false because a flat list needs no TREE. The gate was real and the list was what was wrong: a file manager without a
+# tree of folders is not the one that was drawn. dhancha 0.16.0 has the widget. The folders are `src/folders.cyr`.
 #
 # ⛔⛔ THE SIDEBAR HAS ITS OWN HIT FUNCTION, AND THAT IS THE MOST IMPORTANT LINE HERE.
 # `crab_hit` returns a 0/1 PANE index which reaches the WRITE layer — `crab_drag_targets` rejects
 # only negatives and same-pane, so a drop resolved against a widened pane index would execute a real
 # a move. Teaching `crab_hit` about the sidebar would put a third surface behind a number
-# two write paths trust. ⇒ `crab_sidebar_hit` is separate, returns a PLACE index, and shares no
+# two write paths trust. ⇒ `crab_sidebar_hit` is separate, answers a sidebar row, and shares no
 # vocabulary with the pane index at all.
 #
 # ⚠ THE MODEL IS BUILT IN `app.cyr` AND PASSED DOWN. This file may not call `getenv` or stat —
@@ -949,8 +951,8 @@ fn crab_place_path(places, n, i): i64 {
     return places + i * CRAB_PLACE_SZ + CRAB_PLACE_PATH;
 }
 
-var CRAB_SB_W  = 90;        # = CRAB_COL_NAME_MIN — ten characters, crab's own floor for a legible
-#   label, and every place name it can produce is shorter than that.
+var CRAB_SB_W  = 90;        # the least: ten characters, crab's own floor for a legible label
+var CRAB_SB_CHARS = 24;     # the most, in characters: 216 px, where the canvas draws 224
 var CRAB_SB_ROW_H = 22;
 var CRAB_SB_VOL_LAB_H = 12;                # the volume's filesystem name
 var CRAB_SB_VOL_BAR_H = 4;                 # its capacity bar, under the name
@@ -1339,7 +1341,7 @@ fn crab_sidebar_shown(w, pvwant, sbwant): i64 {
 
 fn crab_sidebar_fit(w, want): i64 {
     if (want == 0) { return 0; }
-    var rest = w - CRAB_SB_W;
+    var rest = w - crab_sb_w(w);
     if (rest <= CRAB_PANE_GAP) { return 0; }
     var panew = rest - CRAB_PANE_GAP;
     if (crab_two_panes_fit(rest) == 1) { panew = (rest - CRAB_PANE_GAP) / 2; }
@@ -1347,49 +1349,84 @@ fn crab_sidebar_fit(w, want): i64 {
     return 1;
 }
 
-var crab_sblst = 0;
+# @public — how wide the sidebar is, of the `w` px it shares with the panes.
+#
+# ⛔ A TREE NEEDS WIDTH: at the 90 px of the flat list a folder three levels down has four letters. So it is as wide as
+# the canvas draws it, with two limits. In a small window it is two fifths of the width, which takes a pane's MODIFIED
+# column, as the canvas's small windows have none either; NAME and SIZE stay. And where two panes fit beside the least
+# sidebar, two are left, with half of what they can spare: a name in a pane is worth no less than one in the tree.
+fn crab_sb_w(w): i64 {
+    var sb = CRAB_SB_CHARS * crab_char_w();
+    var most = w * 2 / 5;
+    var left = w - CRAB_PANE_GAP - crab_col_name_min() - crab_col_size_w();
+    if (left < most) { most = left; }
+    if (crab_two_panes_fit(w - CRAB_SB_W) == 1) {
+        left = w - CRAB_PANE_GAP - 2 * (crab_col_name_min() + crab_col_size_w() + crab_col_mtime_w());
+        left = CRAB_SB_W + (left - CRAB_SB_W) / 2;
+        if (left < most) { most = left; }
+    }
+    if (sb > most) { sb = most; }
+    if (sb < CRAB_SB_W) { return CRAB_SB_W; }
+    return sb;
+}
 
-# @public — the sidebar LIST for the frame just rendered, or 0 if none was built.
+# The sidebar of the frame just rendered, its tree and its list of volumes, or 0 for what was not built.
 # ⚠ Cleared in `crab_render` before the panes, like every other recorded widget: a pointer that
 # outlived its frame names arena memory `dh_frame_begin` has rewound.
-fn crab_sidebar_widget(): i64 { return crab_sblst; }
+var crab_sbcol = 0;
+var crab_sbtree = 0;
+var crab_sbvols = 0;
 
-# Build the PLACES sidebar into `parent`. `places` / `n` come from `crab_places_build`.
-#
-# ⚠ ROW 0 IS THE INERT SECTION HEADER, so a place at model index `i` is LIST row `i + 1`. That
-# offset is the whole reason `crab_sidebar_hit` exists rather than returning the row index raw —
-# the same off-by-one that made the context menu highlight the wrong verb when a separator was
-# counted as an item.
-fn crab_sidebar(parent, places, n, vols, voln, selrow): i64 {
-    var sb = dh_list_new(CRAB_SB_ROW_H);
-    if (sb == 0) { return 0; }
-    dh_widget_set_pref(sb, CRAB_SB_W, 0);
-    dh_widget_set_flex(sb, 0);
-    dh_widget_set_bg(sb, dh_theme_panel());
-    # ⛔ INERT, so dhancha's own keyboard movement steps OVER it and `dh_list_select` refuses it.
-    # A section header that can be selected is a heading the operator can "open".
+# @public
+fn crab_sidebar_widget(): i64 { return crab_sbcol; }
+fn crab_tree_widget(): i64 { return crab_sbtree; }
+fn crab_volumes_widget(): i64 { return crab_sbvols; }
+
+# What the tree is called from frame to frame, for dhancha to know it again.
+var CRAB_KEY_TREE = 1;
+
+# The heading of a section. ⛔ INERT, so a list's keyboard movement steps OVER it and `dh_list_select` refuses it: a
+# heading that can be selected is one the operator can "open".
+fn crab_sb_heading(text): i64 {
     var hdr = dh_widget_new(LABEL);
-    dh_widget_set_text(hdr, "PLACES");
+    dh_widget_set_pref(hdr, 0, CRAB_SB_ROW_H);
+    dh_widget_set_flex(hdr, 0);
+    dh_widget_set_text(hdr, text);
     dh_widget_set_fg(hdr, dh_theme_mute());
     dh_widget_set_inert(hdr, 1);
-    dh_list_add(sb, hdr);
-    var i = 0;
-    while (i < n) {
-        var row = dh_widget_new(LABEL);
-        dh_widget_set_text(row, crab_place_label(places, n, i));
-        dh_list_add(sb, row);
-        i = i + 1;
-    }
-    # ---- VOLUMES, when agnos told us about any -------------------------------------------------
+    return hdr;
+}
+
+# Build the sidebar into `parent`, `w` px wide and `h` high: the tree of `ft`, and the volumes if there are any.
+#
+# ⚠ THE TREE HAS WHAT THE VOLUMES LEAVE, and they stand at the bottom, so a place does not move when a disk comes. They
+# get half the height at most, and scroll in it.
+fn crab_sidebar(parent, w, h, ft, vols, voln): i64 {
+    var col = dh_widget_new(BOX);
+    if (col == 0) { return 0; }
+    dh_widget_set_layout(col, BOX_V);
+    dh_widget_set_pref(col, w, 0);
+    dh_widget_set_flex(col, 0);
+    dh_widget_set_bg(col, dh_theme_panel());
+    dh_widget_add_child(col, crab_sb_heading("PLACES"));
+    crab_sbtree = dh_tree_new(load64(ft + CRAB_FT_TREE), CRAB_SB_ROW_H);
+    dh_widget_set_flex(crab_sbtree, 1);
+    dh_widget_set_text_em(crab_sbtree, CRAB_TEXT_EM);
+    dh_widget_set_scrollbar(crab_sbtree, 1);
+    dh_widget_set_key(crab_sbtree, CRAB_KEY_TREE);
+    dh_widget_set_userdata(crab_sbtree, ft);
+    dh_widget_set_handler(crab_sbtree, load64(ft + CRAB_FT_ON));
+    dh_widget_add_child(col, crab_sbtree);
     # ⚠ ABSENT, NOT EMPTY, when there are none. On the host `crab_volumes_build` returns 0 because
     # neither syscall has a host arm — and a "VOLUMES" heading over nothing would read as a failure
     # rather than as a platform difference.
     if (voln > 0) {
-        var vh = dh_widget_new(LABEL);
-        dh_widget_set_text(vh, "VOLUMES");
-        dh_widget_set_fg(vh, dh_theme_mute());
-        dh_widget_set_inert(vh, 1);
-        dh_list_add(sb, vh);
+        crab_sbvols = dh_list_new(CRAB_SB_ROW_H);
+        var vh = (voln + 1) * CRAB_SB_ROW_H;
+        if (vh > h / 2) { vh = h / 2; }
+        dh_widget_set_pref(crab_sbvols, 0, vh);
+        dh_widget_set_flex(crab_sbvols, 0);
+        dh_list_add(crab_sbvols, crab_sb_heading("VOLUMES"));
         var vi = 0;
         while (vi < voln) {
             # ⛔⛆ A `BOX_V` ROW, AND NOT A `BOX_H` ONE. `dh_progress_new` leaves its width 0, and in
@@ -1411,135 +1448,52 @@ fn crab_sidebar(parent, places, n, vols, voln, selrow): i64 {
             dh_progress_set(vbar, crab_vol_pct(load64(vrec + CRAB_VOL_BLOCKS),
                 load64(vrec + CRAB_VOL_BFREE)), 1000);
             dh_widget_add_child(vrow, vbar);
-            dh_list_add(sb, vrow);
+            dh_list_add(crab_sbvols, vrow);
             vi = vi + 1;
         }
+        dh_widget_add_child(col, crab_sbvols);
+        # ⛔ SELECT LAST: `dh_list_select` validates the index against the rows already added. ⚠ Row 0 is the heading.
+        if (crab_ft_vol(ft) >= 0) { dh_list_select(crab_sbvols, crab_ft_vol(ft) + 1); }
     }
-    dh_widget_add_child(parent, sb);
-    # ⛔ SELECT LAST, AFTER EVERY ROW EXISTS. `dh_list_select` validates the index against the rows
-    # already added and refuses an inert one, so selecting before the volumes are built would refuse
-    # every volume row. ⚠ -1 selects nothing, which is what an unfocused sidebar with no known
-    # location wants — and what `crab_sb_shown_row` answers for "focused with no cursor".
-    if (selrow >= 0) { dh_list_select(sb, selrow); }
-    return sb;
+    dh_widget_add_child(parent, col);
+    crab_sbcol = col;
+    return col;
 }
 
-# =================================================================================================
-# The sidebar's ROW MAP. Two sections, two inert headers, and one index space to get wrong.
-# =================================================================================================
+# @public — what of the sidebar is at (x, y): 0 for a folder of the tree, `v` + 1 for volume `v`, or -1 for nothing that
+# takes a press, a heading too.
 #
-# ⛔⛆ THIS IS A FUNCTION AND NOT ARITHMETIC AT THE CALL SITE, BECAUSE THIS EXACT OFF-BY-ONE HAS
-# SHIPPED TWICE IN THIS CODEBASE. The context menu highlighted the wrong verb when a separator row
-# was hand-counted; the sidebar's own `row - 1` was correct only while PLACES was the only section.
-# Adding VOLUMES puts a second inert header mid-list, so the mapping is no longer a subtraction.
-#
-#   row 0                     "PLACES"   (inert)
-#   row 1 .. P                places 0..P-1
-#   row P+1                   "VOLUMES"  (inert)   — only when V > 0
-#   row P+2 .. P+1+V          volumes 0..V-1
-var CRAB_SB_NONE   = 0;        # a header, or out of range
-var CRAB_SB_PLACE  = 1;
-var CRAB_SB_VOLUME = 2;
-
-# @public — what kind of thing is at sidebar list row `row`?
-fn crab_sb_row_kind(row, placen, voln): i64 {
-    if (row <= 0) { return CRAB_SB_NONE; }                 # row 0 is the PLACES header
-    if (row <= placen) { return CRAB_SB_PLACE; }
-    if (voln <= 0) { return CRAB_SB_NONE; }
-    if (row == (placen + 1)) { return CRAB_SB_NONE; }      # the VOLUMES header
-    if (row <= (placen + 1 + voln)) { return CRAB_SB_VOLUME; }
-    return CRAB_SB_NONE;
+# ⛔ NEVER A PANE INDEX. See the ⛔⛔ at the top of this section: the pane index is trusted by the write layer and this
+# number must never be mistaken for one.
+fn crab_sidebar_hit(x, y): i64 {
+    var id: i64[1];
+    if (dh_tree_at(crab_sbtree, x, y, &id) != DH_TREE_NONE) { return 0; }
+    # ⚠ The list's row is already what is answered: its heading is row 0, and as an inert row it answers -1.
+    return dh_list_index_at(crab_sbvols, x, y);
 }
 
-# @public — the index WITHIN its section for sidebar list row `row`, or -1 if it is not an item.
-# ⚠ Paired with `crab_sb_row_kind`: the kind says which array, this says where in it. Splitting them
-# is what keeps the caller from having to know the layout at all.
-fn crab_sb_row_index(row, placen, voln): i64 {
-    var k = crab_sb_row_kind(row, placen, voln);
-    if (k == CRAB_SB_PLACE) { return row - 1; }
-    if (k == CRAB_SB_VOLUME) { return row - placen - 2; }
-    return 0 - 1;
+var CRAB_SBP_NONE = 0;         # nothing was there
+var CRAB_SBP_FLIP = 1;         # a folder was opened or closed
+var CRAB_SBP_GO   = 2;         # the cursor is on a folder or a volume now, and the active pane goes there
+
+# @public — a left press at (x, y) of the sidebar -> CRAB_SBP_*. A folder that is opened here is read by the handler.
+# ⚠ AN ARROW OPENS AND DOES NOT GO: looking for a folder is not leaving the one you are in.
+fn crab_sb_press(ft, x, y): i64 {
+    var hit = crab_sidebar_hit(x, y);
+    if (hit < 0) { return CRAB_SBP_NONE; }
+    if (hit > 0) { crab_ft_to_vol(ft, hit - 1); return CRAB_SBP_GO; }
+    var id: i64[1];
+    var part = dh_tree_at(crab_sbtree, x, y, &id);
+    dh_tree_press(crab_sbtree, x, y, 0);
+    if (part == DH_TREE_ARROW) { return CRAB_SBP_FLIP; }
+    store64(ft + CRAB_FT_VOL, 0 - 1);
+    return CRAB_SBP_GO;
 }
 
-# @public — how many LIST rows `crab_sidebar` builds for this model. -> the row count.
-# ⚠ ONE ANSWER, so nothing hand-counts the layout a second time. The builder above adds a PLACES
-# header, `placen` places, and — only when `voln > 0` — a VOLUMES header and `voln` volumes.
-fn crab_sb_rows(placen, voln): i64 {
-    var n = placen + 1;
-    if (voln > 0) { n = n + 1 + voln; }
-    return n;
-}
-
-# @public — the first SELECTABLE row, or -1 when the sidebar holds nothing to select.
-# ⚠ `placen == 0` with volumes present is real: the host builds no volumes, and a model with no
-# places is what a stat-checked build produces when none of the well-known directories exist.
-fn crab_sb_first_row(placen, voln): i64 {
-    var r = 0;
-    var n = crab_sb_rows(placen, voln);
-    while (r < n) {
-        if (crab_sb_row_kind(r, placen, voln) != CRAB_SB_NONE) { return r; }
-        r = r + 1;
-    }
-    return 0 - 1;
-}
-
-# @public — move the sidebar cursor by `d` (+1/-1), stepping OVER the inert headers. -> the new row.
-#
-# ⛔ CLAMPED, NOT WRAPPED, and deliberately not `dh_list_move_sel`'s edge behaviour. A sidebar is a
-# short destination list the operator is travelling along; wrapping from the last volume back to
-# the first place reads as the cursor jumping rather than stopping.
-# ⚠ TOTAL OVER HEADER ROWS AND OVER -1: from a header (or from "no cursor") it answers the first
-# selectable row, so a cursor can never be stranded on something `dh_list_select` refuses to paint.
-# ⚠ Returns `row` unchanged when nothing selectable lies that way, matching `crab_mb_item_move`'s
-# contract rather than inventing a second one.
-fn crab_sb_step(row, d, placen, voln): i64 {
-    var n = crab_sb_rows(placen, voln);
-    if (crab_sb_first_row(placen, voln) < 0) { return 0 - 1; }
-    if (row < 0) { return crab_sb_first_row(placen, voln); }
-    if (row >= n) { return crab_sb_first_row(placen, voln); }
-    if (crab_sb_row_kind(row, placen, voln) == CRAB_SB_NONE) { return crab_sb_first_row(placen, voln); }
-    var r = row;
-    var g = 0;
-    while (g < n) {
-        r = r + d;
-        if (r < 0) { return row; }
-        if (r >= n) { return row; }
-        if (crab_sb_row_kind(r, placen, voln) != CRAB_SB_NONE) { return r; }
-        g = g + 1;
-    }
-    return row;
-}
-
-# @public — the LIST row for section `kind`'s item `index`, or -1. The exact inverse of
-# `crab_sb_row_kind` / `crab_sb_row_index`.
-fn crab_sb_row_of(kind, index, placen, voln): i64 {
-    if (index < 0) { return 0 - 1; }
-    if (kind == CRAB_SB_PLACE) {
-        if (index >= placen) { return 0 - 1; }
-        return index + 1;
-    }
-    if (kind == CRAB_SB_VOLUME) {
-        if (voln <= 0) { return 0 - 1; }
-        if (index >= voln) { return 0 - 1; }
-        return placen + 2 + index;
-    }
-    return 0 - 1;
-}
-
-# @public — the PATH a sidebar row navigates to, or 0 for a header / out of range.
-#
-# ⛔ ONE RESOLVER FOR BOTH ROUTES. The click path open-coded this — kind, then index, then either
-# `crab_place_path` or `crab_vol_prefix` — and the keyboard route would have been a second copy of
-# the same three steps, free to disagree about which array a row belongs to.
-# ⚠ A VOLUME IS A PATH TOO: its mount prefix. That ruling is the click path's, kept here so both
-# routes inherit it rather than each restating it.
-fn crab_sb_path(row, places, placen, vols, voln): i64 {
-    var k = crab_sb_row_kind(row, placen, voln);
-    var i = crab_sb_row_index(row, placen, voln);
-    if (i < 0) { return 0; }
-    if (k == CRAB_SB_PLACE) { return crab_place_path(places, placen, i); }
-    if (k == CRAB_SB_VOLUME) { return crab_vol_prefix(vols, voln, i); }
-    return 0;
+# @public — the path of the row the cursor is on, or 0 when it is on none. ⚠ A VOLUME IS A PATH TOO: its mount prefix.
+fn crab_sb_path(ft, vols, voln): i64 {
+    if (crab_ft_vol(ft) >= 0) { return crab_vol_prefix(vols, voln, crab_ft_vol(ft)); }
+    return crab_ft_path(ft, crab_ft_cur(ft));
 }
 
 # =================================================================================================
@@ -1557,6 +1511,12 @@ var CRAB_SBK_DOWN  = 2;
 var CRAB_SBK_OPEN  = 3;    # send the active pane to this row's path
 var CRAB_SBK_LEAVE = 4;    # give focus back to the panes
 var CRAB_SBK_EAT   = 5;    # consume it and refuse OUT LOUD — see below
+var CRAB_SBK_CLOSE = 6;    # close the folder, or go to the one it is in
+var CRAB_SBK_INTO  = 7;    # open the folder, or go to the first one in it
+var CRAB_SBK_PGUP  = 8;
+var CRAB_SBK_PGDN  = 9;
+var CRAB_SBK_HOME  = 10;
+var CRAB_SBK_END   = 11;
 
 # @public — what does key `u` mean while the sidebar has focus? -> a CRAB_SBK_* answer.
 #
@@ -1579,6 +1539,14 @@ fn crab_sb_key(u, op_active): i64 {
     if (u == 0x0E) { return CRAB_SBK_UP; }                       # k
     if (u == 0x51) { return CRAB_SBK_DOWN; }                     # Down
     if (u == 0x0D) { return CRAB_SBK_DOWN; }                     # j
+    if (u == 0x50) { return CRAB_SBK_CLOSE; }                    # Left
+    if (u == 0x0B) { return CRAB_SBK_CLOSE; }                    # h
+    if (u == 0x4F) { return CRAB_SBK_INTO; }                     # Right
+    if (u == 0x0F) { return CRAB_SBK_INTO; }                     # l
+    if (u == 0x4B) { return CRAB_SBK_PGUP; }
+    if (u == 0x4E) { return CRAB_SBK_PGDN; }
+    if (u == 0x4A) { return CRAB_SBK_HOME; }
+    if (u == 0x4D) { return CRAB_SBK_END; }
     if (u == 0x28) { return CRAB_SBK_OPEN; }                     # Enter
     if (u == 0x2B) { return CRAB_SBK_LEAVE; }                    # Tab
     if (u == 0x29) {                                             # Esc
@@ -1596,63 +1564,68 @@ fn crab_sb_key(u, op_active): i64 {
     return CRAB_SBK_NONE;
 }
 
-# @public — is sidebar focus EFFECTIVE? 1 = the keyboard really is driving the sidebar.
+# @public — move the cursor by the key `k`, a CRAB_SBK_* answer. 1 = it was one that moves, opens or closes.
+#
+# ⛔ THE FOLDERS AND THE VOLUMES ARE ONE COLUMN TO THE KEYS. Down from the last folder goes on to the first volume, and Up
+# comes back. In the tree the keys are dhancha's: `dh_tree_key` goes over what is open, and a folder it opens is read by
+# the handler. ⚠ It clamps at both ends and does not wrap, like every list of crab's.
+fn crab_sb_move(ft, k, voln): i64 {
+    var sym = 0;
+    var on = 0;                                  # 1: down the column
+    if (k == CRAB_SBK_UP) { sym = DH_KEY_UP; }
+    if (k == CRAB_SBK_DOWN) { sym = DH_KEY_DOWN; on = 1; }
+    if (k == CRAB_SBK_CLOSE) { sym = DH_KEY_LEFT; }
+    if (k == CRAB_SBK_INTO) { sym = DH_KEY_RIGHT; }
+    if (k == CRAB_SBK_PGUP) { sym = DH_KEY_PGUP; }
+    if (k == CRAB_SBK_PGDN) { sym = DH_KEY_PGDN; on = 1; }
+    if (k == CRAB_SBK_HOME) { sym = DH_KEY_HOME; }
+    if (k == CRAB_SBK_END) { sym = DH_KEY_END; on = 1; }
+    if (sym == 0) { return 0; }
+    if (crab_sbtree == 0) { return 0; }
+    var v = crab_ft_vol(ft);
+    if (v < 0) {
+        var was = crab_ft_cur(ft);
+        dh_tree_key(crab_sbtree, sym, 0);
+        # It went nowhere, so the cursor was on the last folder.
+        if ((on == 1) && (voln > 0) && (crab_ft_cur(ft) == was)) {
+            crab_ft_to_vol(ft, 0);
+            if (k == CRAB_SBK_END) { crab_ft_to_vol(ft, voln - 1); }
+        }
+        return 1;
+    }
+    if ((k == CRAB_SBK_CLOSE) || (k == CRAB_SBK_INTO)) { return 1; }
+    if (on == 1) {
+        v = v + 1;
+        if ((k != CRAB_SBK_DOWN) || (v >= voln)) { v = voln - 1; }
+        crab_ft_to_vol(ft, v);
+        return 1;
+    }
+    if ((k == CRAB_SBK_UP) && (v > 0)) { crab_ft_to_vol(ft, v - 1); return 1; }
+    if (crab_ft_n(ft) == 0) { return 1; }
+    crab_ft_to(ft, 0 - 1);
+    if (k != CRAB_SBK_HOME) { sym = DH_KEY_END; }
+    return dh_tree_key(crab_sbtree, sym, 0);
+}
+
+# @public — is sidebar focus EFFECTIVE? 1 = the keyboard really is driving the sidebar. `rows`: its folders and volumes.
 # ⚠ A WANT FILTERED BY WHAT IS ON SCREEN, the same discipline `sb_open` / `pv_open` already use: the
 # operator's flag is never silently rewritten, it is just answered against the frame that exists. A
 # sidebar that is closed, or that fits nowhere, or that holds nothing selectable, cannot hold focus.
-fn crab_sb_focus_eff(want, sbon, placen, voln): i64 {
+fn crab_sb_focus_eff(want, sbon, rows): i64 {
     if (want == 0) { return 0; }
     if (sbon == 0) { return 0; }
-    if (crab_sb_first_row(placen, voln) < 0) { return 0; }
+    if (rows <= 0) { return 0; }
     return 1;
 }
 
 # @public — the new focus want after Tab. -> 0 or 1.
 # ⛔ LEAVING IS ALWAYS ALLOWED; entering is conditional. A Tab that could not get out would strand
 # the operator in a mode whose own keys are refused.
-fn crab_sb_focus_toggle(want, sbon, placen, voln): i64 {
+fn crab_sb_focus_toggle(want, sbon, rows): i64 {
     if (want != 0) { return 0; }
-    return crab_sb_focus_eff(1, sbon, placen, voln);
+    return crab_sb_focus_eff(1, sbon, rows);
 }
 
-# @public — which row the sidebar should PAINT: the cursor when focused, otherwise where the pane is.
-#
-# ⛔⛆ THREE ARGUMENTS, NOT TWO, AND THE THIRD STATE IS THE ONE THAT LIES. `dh_draw_list_selection`
-# paints the row under `accent` when the list has focus and under the muted line colour when it does
-# not — so the visual contract is *muted = you are here, accent = your keys drive this row*. A
-# focused sidebar with NO cursor that fell back to showing the location would paint a LOCATION under
-# accent, which reads as "Enter acts on this" while Enter would in fact send the pane to an
-# ancestor. ⇒ Focused with no cursor paints nothing.
-# ⚠ The location is DERIVED per frame and never stored; storing it would be a second copy of the
-# pane path to keep in step. `crab_sb_here` below is the locator (0.8.5).
-fn crab_sb_shown_row(focused, cursor, here): i64 {
-    if (focused == 1) {
-        if (cursor >= 0) { return cursor; }
-        return 0 - 1;
-    }
-    return here;
-}
-
-# @public — which sidebar ROW the active pane is IN: the deepest place or volume whose path contains
-# `path`, or -1 when none does. The *you are here* marker (M6, 0.8.5).
-#
-# ⛔⛔ CONTAINMENT, DEEPEST WINS — NOT EQUALITY. A pane is almost never AT a place; it is somewhere
-# under one. `/` contains everything, a volume prefix contains its own subtree, and Home contains
-# Documents, which contains whatever the operator is looking at — so the row to light is the one
-# that says the most: the longest containing path. Equality would light Root only when the pane
-# was exactly at `/`, which is the one place nobody stays.
-# ⛔ NEVER CONFLATED WITH THE KEYBOARD CURSOR. `crab_sb_shown_row` takes both and rules that a
-# focused sidebar with no cursor paints NOTHING — because a location painted under `accent` reads
-# as "Enter acts on this row" while Enter would send the pane to an ancestor. This function only
-# ever answers `here`; what the sidebar paints is that function's decision.
-# ⚠ TIES GO TO THE LOWEST ROW. Root the place and `/` the volume both contain everything at the
-# same length; PLACES come first in the row map, so the place lights. A tie is a real state on a
-# desktop whose root is a mounted volume, not a corner case.
-# ⚠ `crab_path_within` is the SAME containment the copy-into-itself guard uses — one rule, two
-# callers, moved to `path.cyr` so this render-path caller could reach it. The model builders strip
-# trailing slashes as they store, which is what makes a bare `/home/macro` match its Home row.
-# ⚠ Derived per frame, never stored: storing it would be a second copy of the pane path to keep in
-# step. It costs one bounded compare per row, over at most a dozen rows.
 # =================================================================================================
 # THE REFRESH KEY (`u`) — re-read what is on disk, keep what the operator was looking at.
 # =================================================================================================
@@ -1674,78 +1647,31 @@ fn crab_refresh_sel(old_sel, found, count): i64 {
     return old_sel;
 }
 
-# @public — the sidebar row of `kind` whose path EQUALS `path`, or -1. The refresh re-seats the
-# keyboard cursor with this after PLACES/VOLUMES are rebuilt: a row number is an index into a model
-# that just changed, so it is as stale as a mark. ⛔ EQUALITY, NOT CONTAINMENT — `crab_sb_here`
-# would land a vanished row on its containing ancestor, and Enter would then navigate UP from a
-# cursor the operator never moved; a row that is gone is gone, and -1 lets the arrows reseed.
-# ⛔ AND THE SECTION IS PART OF THE IDENTITY. On agnos `/` is ALWAYS two rows — the Root PLACE and the
-# ext2 VOLUME the kernel mounts first — and a path-only match would hop a cursor from the volume row
-# to the place row on every refresh (review finding, 2026-09-13). `kind` is `CRAB_SB_PLACE` or
-# `CRAB_SB_VOLUME`; a cursor was on a row of one kind, and comes back to a row of that kind or not
-# at all.
-fn crab_sb_row_for_path(path, kind, places, placen, vols, voln): i64 {
-    if (path == 0) { return 0 - 1; }
-    if (load8(path) == 0) { return 0 - 1; }
-    var rows = crab_sb_rows(placen, voln);
-    var row = 0;
-    while (row < rows) {
-        if (crab_sb_row_kind(row, placen, voln) == kind) {
-            var p = crab_sb_path(row, places, placen, vols, voln);
-            if (p != 0) {
-                if (crab_streq_n(p, path, CRAB_PATH_MAX) == 1) { return row; }
-            }
-        }
-        row = row + 1;
+# @public — the volume whose mount prefix IS `path`, or -1. The refresh puts the cursor back with it: a volume's number is
+# an index into a model that was just rebuilt. ⛔ EQUALITY, NOT CONTAINMENT: one that is gone is gone, and Enter must not
+# go to what it was in.
+fn crab_vol_at(path, vols, voln): i64 {
+    var v = 0;
+    while (v < voln) {
+        if (crab_streq_n(crab_vol_prefix(vols, voln, v), path, CRAB_PATH_MAX) == 1) { return v; }
+        v = v + 1;
     }
     return 0 - 1;
 }
 
-fn crab_sb_here(path, places, placen, vols, voln): i64 {
-    if (path == 0) { return 0 - 1; }
-    if (load8(path) == 0) { return 0 - 1; }
+# @public — the volume that says more about where `path` is than a folder whose path is `len` long: the one with the
+# longest prefix of those it is in, or -1. ⚠ On agnos a mount is not always listed in the folder it hangs in, so the tree
+# may only get as far as Root. A tie goes to the folder.
+fn crab_vol_of(path, len, vols, voln): i64 {
     var best = 0 - 1;
-    var bestl = 0 - 1;
-    var rows = crab_sb_rows(placen, voln);
-    var row = 0;
-    while (row < rows) {
-        var p = crab_sb_path(row, places, placen, vols, voln);
-        if (p != 0) {
-            if (crab_path_within(p, path, CRAB_PATH_MAX) == 1) {
-                var l = crab_cstr_len(p, CRAB_PATH_MAX);
-                if (l > bestl) { best = row; bestl = l; }
-            }
-        }
-        row = row + 1;
+    var v = 0;
+    while (v < voln) {
+        var p = crab_vol_prefix(vols, voln, v);
+        var l = crab_cstr_len(p, CRAB_PATH_MAX);
+        if (l > len) { if (crab_path_within(p, path, CRAB_PATH_MAX) == 1) { best = v; len = l; } }
+        v = v + 1;
     }
     return best;
-}
-
-# @public — which sidebar LIST ROW is at (x, y)? -> the raw row, or -1 for none.
-#
-# ⛔ RETURNS A SIDEBAR ROW, NEVER A PANE INDEX. See the ⛔⛔ at the top of this section: the pane
-# index is trusted by the write layer and this number must never be mistaken for one. Feed the row
-# to `crab_sb_row_kind` / `crab_sb_row_index` to learn which section it is in and where.
-# ⛔⛆ THIS HEADER USED TO SAY "-> the model index" AND "subtracts the inert header row", AND IT DID
-# NEITHER — the ⚠ twelve lines below already said so, so the two halves of one comment contradicted
-# each other from the moment VOLUMES landed and made the translation stop being a subtraction. A
-# caller who believed the header would index the PLACES array with a VOLUME's row. Corrected 0.8.3.
-fn crab_sidebar_hit(x, y): i64 {
-    if (crab_sblst == 0) { return 0 - 1; }
-    # ⭐ `dh_list_index_at` DOES THIS, so crab does not. It was a hand-rolled walk — hit-test the
-    # root, climb to the sidebar remembering the child, then scan the child chain for its index —
-    # and every part of that already lives in the toolkit, better: it checks the point is inside the
-    # LIST *and* inside the ROW (a row scrolled half out of the viewport is still at its real
-    # coordinates, so testing the row alone leaves its hidden half clickable), and it refuses an
-    # INERT row outright rather than returning the neighbour.
-    # ⛔ THAT REFUSAL IS crab's PLACES HEADER, FOR FREE. The header is row 0 and inert, so
-    # `dh_list_index_at` answers -1 for it without crab special-casing index 0 — which is the same
-    # off-by-one that made the context menu highlight the wrong verb when it was hand-counted.
-    # ⚠ RETURNS THE RAW LIST ROW, not a section index. With two sections and two inert headers the
-    # translation is no longer a subtraction — `crab_sb_row_kind` / `crab_sb_row_index` own it, and
-    # keeping them separate is what stops the caller from having to know the layout.
-    # ⛔ It is still a SIDEBAR row and never a pane index — see the ⛔⛔ at the top of this section.
-    return dh_list_index_at(crab_sblst, x, y);
 }
 
 # =================================================================================================
@@ -2025,7 +1951,7 @@ fn crab_mb_drop_fit(w, m): i64 {
 # same send-the-active-pane code the sidebar's Enter already runs. Nothing here re-implements a
 # navigation; it selects one.
 #
-# ⛔ A FLAT LIST, NOT `crab_sb_rows`. The sidebar interleaves two INERT headers (PLACES, VOLUMES) so
+# ⛔ A FLAT LIST, NOT THE SIDEBAR'S ROWS. The sidebar interleaves two INERT headers (PLACES, VOLUMES) so
 # a reader can tell a disk from a directory; a menu of six rows has no room to spend two on headings,
 # and a header in a menu is a row the keyboard has to step over for no information.
 # ⛔⛆ AND `Go ▸ Parent` IS NOT HERE, WHICH IS HOW THE ROADMAP'S THIRD CONDITION IS MET. That
@@ -5348,10 +5274,9 @@ enum CrabRs {
     # ⭐ VOLUMES, built in `app.cyr` and passed down like PLACES — this file asks the kernel nothing.
     CRAB_RS_VOLS     = 352;
     CRAB_RS_VOLN     = 360;
-    # ⭐ 0.8.3 — the sidebar's keyboard route. ⛔ `SBROW` is a sidebar LIST ROW, never a place index
-    # and never a pane index; `SBFOCUS` is the EFFECTIVE focus, already filtered by
-    # `crab_sb_focus_eff`, so the renderer never re-derives it from the raw want.
-    CRAB_RS_SBROW    = 368;
+    # The folders (`src/folders.cyr`), with the cursor in them; and the operator's WANT for the keys to go to the sidebar,
+    # which `crab_render` answers with `crab_sb_focus_eff`, as the event loop does.
+    CRAB_RS_FOLDERS  = 368;
     CRAB_RS_SBFOCUS  = 376;
     # ⭐ THE COLUMNS VIEW'S CONTEXT LISTING (0.8.8) — the PARENT of the active pane's path, listed by
     # `crab_cols_list`, plus the row that is the current directory (`crab_cols_here`, -1 = none).
@@ -5409,11 +5334,6 @@ fn crab_rs_reset(rs): i64 {
     # a SIBLING, which is the one thing the context column exists to get right. `crab_cols_here`
     # answers -1 whenever the parent genuinely does not contain us, and that answer has to survive.
     store64(rs + CRAB_RS_CSEL, 0 - 1);
-    # ⛔⛆ -1 = NO SIDEBAR ROW, and a zeroed record must not mean "row 0". Row 0 is the inert PLACES
-    # header: `dh_list_select` REFUSES it, silently, so a 0 default leaves the app believing in a
-    # highlight the toolkit declined to paint — the exact shape of the bug where `mb_item` pointed at
-    # a greyed verb the drop-down was not highlighting, and Enter still ran it.
-    store64(rs + CRAB_RS_SBROW, 0 - 1);
     return 0;
 }
 
@@ -5508,17 +5428,15 @@ fn crab_rs_thumb(rs, pixels, state): i64 {
 # carries them, like the pane state, the tray and the dimensions.
 # @public — the view mode: `CRAB_VIEW_LIST` or `CRAB_VIEW_GRID`. Applies to both panes.
 # @public — the sidebar: the operator's want, plus the places model built in `app.cyr`.
-fn crab_rs_sidebar(rs, want, places, n, vols, voln, row, focuswant): i64 {
+fn crab_rs_sidebar(rs, want, places, n, vols, voln, ft, focuswant): i64 {
     if (rs == 0) { return 0; }
     store64(rs + CRAB_RS_SBOPEN, want);
     store64(rs + CRAB_RS_PLACES, places);
     store64(rs + CRAB_RS_PLACEN, n);
     store64(rs + CRAB_RS_VOLS, vols);
     store64(rs + CRAB_RS_VOLN, voln);
-    # ⚠ EXTENDED RATHER THAN JOINED BY A SECOND SETTER. A `crab_rs_sidebar_focus` beside this one is
-    # a call site that can be forgotten at any of the eight places the sidebar is published, and a
-    # forgotten one leaves the previous frame's row painted under this frame's model.
-    store64(rs + CRAB_RS_SBROW, row);
+    # ⚠ EXTENDED RATHER THAN JOINED BY A SECOND SETTER, which a call site can forget.
+    store64(rs + CRAB_RS_FOLDERS, ft);
     store64(rs + CRAB_RS_SBFOCUS, focuswant);
     return 1;
 }
@@ -5693,7 +5611,9 @@ fn crab_render(surf, font, rs): i64 {
     crab_swlst = 0;
     crab_lhdr = 0;
     crab_rhdr = 0;
-    crab_sblst = 0;
+    crab_sbcol = 0;
+    crab_sbtree = 0;
+    crab_sbvols = 0;
     # ⭐⭐ ONE PANE OR TWO — the M4 ratification. See `crab_two_panes_fit`.
     # ⛔ IN SOLO MODE THE PANE THAT IS NOT SHOWN GETS NO WIDGETS AND ITS LIST POINTER STAYS 0, which
     # `crab_hit` relies on: it walks parents comparing against `crab_llst` / `crab_rlst`, and its
@@ -5713,34 +5633,23 @@ fn crab_render(surf, font, rs): i64 {
     # them needs an "unless the sidebar is open" clause. ⚠ It is asked against `availw`, not `w`,
     # so the sidebar and the preview compose — with both open the panes get what is left of both.
     var sbwant = load64(rs + CRAB_RS_SBOPEN);
-    var sbon = crab_sidebar_fit(availw, sbwant);
-    if (sbon == 1) { availw = availw - CRAB_SB_W; }
+    var ft = load64(rs + CRAB_RS_FOLDERS);
+    var voln = load64(rs + CRAB_RS_VOLN);
+    var sbon = 0;
+    if (ft != 0) { sbon = crab_sidebar_fit(availw, sbwant); }
+    var sbw = 0;
+    if (sbon == 1) { sbw = crab_sb_w(availw); availw = availw - sbw; }
     # ⭐ THE SIDEBAR IS BUILT FIRST, so it is the FIRST child of `panes` and sits to the LEFT of
     # everything — the panes and, beyond them, the preview. That mirrors the preview being the LAST
     # child, and it means neither has to know the other exists.
     # ⛔ AFTER `availw` IS SETTLED AND BEFORE THE PANES ARE BUILT. Built earlier it would be sized
     # against a width no rule had agreed on yet; built later it would be the wrong child.
-    # ⚠ THE EFFECTIVE FOCUS ARRIVES ALREADY FILTERED. `crab_sb_focus_eff` answers it in the event
-    # loop against `sbon`, and the renderer stores that answer rather than re-deriving it — two
-    # derivations of one fact are free to disagree, and this one decides whether a row is painted
-    # under `accent` (your keys drive it) or under the muted line (you are merely here).
     # ⚠ THE RECORD CARRIES THE **WANT**; THE EFFECTIVE ANSWER IS DERIVED HERE, because this is the
     # side that knows `sbon`. The event loop asks the SAME `crab_sb_focus_eff` to decide whether to
     # route keys, so the two cannot disagree — one function, two callers, rather than two
     # derivations. This is `crab_sidebar_shown`'s own lesson, one surface over.
-    var sbfocus = crab_sb_focus_eff(load64(rs + CRAB_RS_SBFOCUS), sbon,
-      load64(rs + CRAB_RS_PLACEN), load64(rs + CRAB_RS_VOLN));
-    if (sbon == 1) {
-        # ⭐ `here` IS THE ACTIVE PANE'S LOCATION, DERIVED HERE (0.8.5). The sidebar is a destination
-        # list and the active pane is the one Enter would send, so it is the one the marker is about.
-        var hpath = lpath;
-        if (active_pane == 1) { hpath = rpath; }
-        var here = crab_sb_here(hpath, load64(rs + CRAB_RS_PLACES), load64(rs + CRAB_RS_PLACEN),
-          load64(rs + CRAB_RS_VOLS), load64(rs + CRAB_RS_VOLN));
-        crab_sblst = crab_sidebar(panes, load64(rs + CRAB_RS_PLACES), load64(rs + CRAB_RS_PLACEN),
-          load64(rs + CRAB_RS_VOLS), load64(rs + CRAB_RS_VOLN),
-          crab_sb_shown_row(sbfocus, load64(rs + CRAB_RS_SBROW), here));
-    }
+    var sbfocus = crab_sb_focus_eff(load64(rs + CRAB_RS_SBFOCUS), sbon, crab_ft_n(ft) + voln);
+    if (sbon == 1) { crab_sidebar(panes, sbw, panesh, ft, load64(rs + CRAB_RS_VOLS), voln); }
     var twopanes = crab_two_panes_fit(availw);
     # ⛔ THE COLUMNS VIEW OVERRIDES THE FIT RATHER THAN NEGOTIATING WITH IT. `crab_two_panes_fit`
     # answers "can this window afford two listings"; the columns view is not asking. See
@@ -5809,7 +5718,8 @@ fn crab_render(surf, font, rs): i64 {
     # restated from app state — the same reason the pane scroll offsets round-trip.
     # ⚠ What is built on top of both takes it from them: `crab_keys_to`, after the overlay.
     if (sbfocus == 1) {
-        if (crab_sblst != 0) { dh_focus_set(crab_sblst); }
+        dh_focus_set(crab_sbtree);
+        if (crab_ft_vol(ft) >= 0) { dh_focus_set(crab_sbvols); }
     }
     # ⭐ THE PREVIEW IS THE LAST CHILD OF `panes`, so it sits to the RIGHT of whichever panes were
     # built — including in solo mode, where the one pane and the preview split the window between
@@ -5940,21 +5850,18 @@ fn crab_render(surf, font, rs): i64 {
     # the only offset it can honestly have is the one that shows where they are standing. Rebuilt at
     # 0 each frame and re-followed, which is what makes it need no app state at all.
     if (crab_ctxlst != 0) { dh_list_scroll_to_sel(crab_ctxlst); }
-    # ⛔⛆ AND THE SIDEBAR HAS NEVER BEEN SCROLLED BY ANYTHING — a live defect, not a gap left for a
-    # feature. `crab_sblst` appears seven times in this file and not one is a scroll call, while the
-    # panes and the context column have been followed for releases.
-    # ⇒ MEASURED on the shipped 380x220 with the menu bar up: the pane band is 174 px and `CRAB_SB_ROW_H` is
-    # 22, so SEVEN
-    # rows fit. An ordinary desktop builds seven places (Home, Desktop, Documents, Downloads,
-    # Pictures, Music, Root) plus two headers plus its volumes = ELEVEN rows. **Four below the fold.**
-    # `crab_sb_step` walks all eleven, so the cursor reaches row 10 while the list still shows 0..6:
-    # the operator arrows onto a volume they cannot see highlighted and presses Enter, and the pane
-    # goes somewhere they never saw selected. That is the wrong-on-screen class, in the one surface
-    # whose whole job is to say where you are about to go.
-    # ⚠ NO SCROLL STATE OF ITS OWN, exactly like the context column above and for the same reason:
-    # the sidebar is not scroll-driven, so the only offset it can honestly have is the one that shows
-    # the cursor. Rebuilt at 0 each frame and re-followed.
-    if (crab_sblst != 0) { dh_list_scroll_to_sel(crab_sblst); }
+    # ⭐ THE TREE HAS ITS OWN, in its record, and only a cursor that moves pulls it along: what the wheel scrolled stays.
+    # ⚠ But a window that was made smaller must not leave the row with the cursor outside of it.
+    if (crab_sbtree != 0) {
+        if (dh_widget_h(crab_sbtree) != load64(ft + CRAB_FT_HIGH)) {
+            store64(ft + CRAB_FT_HIGH, dh_widget_h(crab_sbtree));
+            if (crab_ft_open_to(ft, crab_ft_cur(ft)) == 1) { dh_tree_reveal(load64(ft + CRAB_FT_TREE)); }
+        }
+    }
+    # ⚠ THE VOLUMES HAVE NO SCROLL STATE EITHER, for the same reason: at 0 each frame, and to the cursor.
+    # ⛔ Until 0.10.1 nothing scrolled the sidebar: the
+    # cursor went on below the fold, and Enter sent the pane to a row nobody had seen.
+    if (crab_sbvols != 0) { dh_list_scroll_to_sel(crab_sbvols); }
     # ⚠ A pane that was not built this frame keeps its offset: solo mode has no list for the hidden one.
     if (llst != 0) { store64(scroll_l, dh_widget_scroll_y(llst)); }
     if (rlst != 0) { store64(scroll_r, dh_widget_scroll_y(rlst)); }

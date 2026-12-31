@@ -1,6 +1,30 @@
 # Handoff — **0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-12-29. `VERSION` reads 0.12.2 and the CHANGELOG header agrees.**
+> ⭐⭐ **2026-12-31: the places are a tree of folders. Built, and not cut: `VERSION` reads 0.12.2 until the operator gives it a
+> number.** The CHANGELOG has it under *Unreleased*.
+>
+> ## Not cut yet — the places are a tree of folders
+>
+> ⛔⛔ **Do not take it out again.** These files said for four months that crab needs no tree because a flat list was enough.
+> The canvas draws one (1a, *"tree sidebar"*), and the operator says a file manager without one is wrong. Read
+> *What the canvas draws and crab does not* in the roadmap before saying that something of it is not needed.
+>
+> ⛔ **What changed underneath you:**
+> - **The sidebar is a tree and a list, not one list.** `crab_sidebar_widget` is the column, `crab_tree_widget` and
+>   `crab_volumes_widget` are what is in it. The row map (`crab_sb_row_kind` and the like) is gone.
+> - **There is one cursor for both, in `src/folders.cyr`**: `crab_ft_cur` or `crab_ft_vol`. Without the keys it marks where the
+>   active pane is, and `crab_ft_follow`, asked once before each frame, puts it there. Nothing else has to when a pane moves.
+> - **A folder is an id.** Its index moves when one above it is read, and a path can be in the list twice.
+> - **Nothing reads the disk in `src/folders.cyr` or `src/ui.cyr`.** `crab_ft_on` (opened), `crab_ft_follow` (on the way) and
+>   `crab_ft_step` (idle) do. A write of crab's is seen because it ends in `crab_relist_keep_thumbs`, which touches the tree.
+> - **A link to a folder is not in the tree.** One that points at what it is in could be opened for ever.
+> - **`crab_ft_*` runs on Linux too**, over the walk's reader, so `tests/folders.tcyr` opens real folders.
+> - ⛔ **`dhancha` >= 0.16.0.**
+>
+> ⚠ **Not on the target**: a tree of thousands of folders, and Shift with the wheel (sideways). Both are tested on the host.
+> ⚠ A screendump can catch the compositor half way through a frame, with a row of the old one at the edge. Take it again.
+
+> **2026-12-29, 0.12.2.**
 >
 > ## 0.12.2 — the desktop's colours, and where the keys go
 >

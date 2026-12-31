@@ -2,6 +2,48 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — the places are a tree of folders
+
+> "A file manager without a tree view is wrong" (operator, 2026-12-31). The canvas had drawn one from the start.
+
+### What an operator sees
+
+- **A place opens.** Each one in the sidebar has an arrow, and so has each folder below it: a click on the arrow, or Right, shows
+  the folders that are in it. A second one, or Left, closes it.
+- **A click on a name, or Enter, sends the active pane there.** An arrow opens and does not go.
+- **The folder the pane is in is marked in the tree**, however the pane got there, with all of the way to it open. Tab takes the
+  keys to that row. Until now a place somewhere above it was marked.
+- **Down goes on from the last folder to the volumes**, and Up comes back. Page Up, Page Down, Home and End work, and h, j, k and l.
+- **The wheel scrolls the tree**, sideways with Shift, and leaves the cursor where it is.
+- **A new, renamed or deleted folder is seen there** a moment after crab did it, and what others changed after `u`. What was open
+  stays open.
+- **A folder with no folders in it loses its arrow**, and one that cannot be read closes again. The status line says which it was.
+- **The sidebar is wider**: up to 216 px, from 90. In a window of 380 px it is 152. Where two panes fitted beside it two still do.
+  ⚠ In a small window it takes the MODIFIED column, as the canvas has none there either.
+- **VOLUMES stay at the bottom**, with their bars, and get half the height at most.
+- ⚠ **A link to a folder is not in the tree**, only in the panes: one that points at what it is in could be opened for ever.
+
+### Changed
+
+- dhancha 0.15.0 → 0.16.0, which has the TREE.
+- `src/folders.cyr` is new: the list of the folders, and where the cursor is in it. It reads nothing. `crab_ft_read` and what calls
+  it are in `src/app.cyr`. No folder is read while a frame is drawn, and a frame with the tree costs the heap 0 B.
+- `crab_rs_sidebar` takes the folders where it took a row. `crab_sb_row_kind`, `crab_sb_step`, `crab_sb_here` and the others that
+  counted the rows of the flat list are gone.
+- Under `CYRIUS_DCE=1` 354,376 → **375,096 B** on Linux, 605,272 → **634,280 B** on agnos. 8,216 of each is dhancha 0.16.0.
+
+### Corrected
+
+- `docs/development/state.md` and `roadmap.md` called the gate "dhancha TREE" false, because a flat list was enough. It was real. The
+  roadmap says now what else the canvas draws that crab does not.
+
+### Tests
+
+`tests/folders.tcyr` is new, 193 assertions over real folders: the list, the reading, the mouse, the keys, the volumes, where the pane is, what
+changed on the disk, and what a frame costs. `render_test` is 64 checks, from 55. Of 37 faults put in on purpose 36 make one of them fail,
+and the last changes nothing one can see. Under QEMU (agnos 1.59.1) the keys, the mouse, the wheel and a folder made with `n` do what they
+do on the host.
+
 ## [0.12.2] — 2026-12-29 — the desktop's colours, and where the keys go
 
 > The desktop's rule (aethersafha, 2026-12-26): the accent marks where the keys go, and nothing else.

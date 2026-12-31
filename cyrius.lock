@@ -1,7 +1,7 @@
 commit	a74dbdf78048ddc53f75337f67fde7157a0b15d5	chitra	https://github.com/MacCracken/chitra.git	1.4.2
 commit	b0e215d9eb4c9a5fc9f871abd4c92a24a03aa3ef	cylander	https://github.com/MacCracken/cylander.git	0.3.0
 commit	d0899da26ca3d9a2da5b6797e138c82d5f0ed3b5	daimon	https://github.com/MacCracken/daimon.git	2.6.0
-commit	8285bfff43b4524b6ec8f9335b02beed67893621	dhancha	https://github.com/MacCracken/dhancha.git	0.15.0
+commit	cb110144473e066cf51973976b0fb50345ad5fd6	dhancha	https://github.com/MacCracken/dhancha.git	0.16.0
 commit	e175547e2b8ceb80739cb3ac4ad7c7236a669213	kashi	https://github.com/MacCracken/kashi.git	1.5.0
 commit	5d83b7addf6de3a1a3bd75a2f8b0ebe1b00cd94e	rekha	https://github.com/MacCracken/rekha.git	1.3.1
 commit	c3d0a87ef766216f3b7c5eb33abbcfa6a9433e9a	rupa	https://github.com/MacCracken/rupa.git	0.2.3
@@ -26,7 +26,7 @@ b99081e633d572569ee63c6a915fe4aa39b3ac4ff5665c08cc4c9416ed2f6928  lib/boxed.cyr
 715e1039f5327c307ac263b360b94f022d19032bbc28c1c3b4e064d86bb4a304  lib/chitra.cyr
 ca93499db0defde616415b0d954a7b3e61bf90fa354f1388fd18836712c06e76  lib/chrono.cyr
 50e5fe59c972020aa1bd173392084309effaf6526a54b05b8fedbfa4dae49338  lib/cylander.cyr
-9c1fad12a181713622dfdb0d40ea02600348e4de007532d11c72c3b6cccfb284  lib/dhancha.cyr
+5b035768eba2ca6dcd59d594e3f2d0e19059d929ff5a771da361cd92914214ab  lib/dhancha.cyr
 143f3e4d393cd040898c91e92178fbb8588400ab89ac97573264cf9018f2b869  lib/fmt.cyr
 6077a8c1cc5cec69d0680703986af142d3d1a5bec9674481288615a2c0616d87  lib/fnptr.cyr
 108d2fd2d6fded4f5f74d42facd532a221b2f115b808141c36ffb66058adc3b5  lib/freelist.cyr

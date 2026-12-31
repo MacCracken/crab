@@ -174,8 +174,8 @@ fn main(): i64 {
     # reflows the moment the app starts is a view the operator did not ask for.
     var sb_open = 0;
     # ⭐⭐ THE SIDEBAR'S KEYBOARD ROUTE (0.8.3). ⛔ TWO FLAGS, AND NEITHER IS `active_pane`.
-    # `sb_focus` is the operator's WANT — "my keys drive the sidebar" — and `sb_row` is a sidebar
-    # LIST ROW, never a place index and never a pane index.
+    # `sb_focus` is the operator's WANT — "my keys drive the sidebar" — and where its cursor is, is in `folders`: on a
+    # folder of the tree or on a volume, never a place index and never a pane index.
     # ⛔⛔ `active_pane` KEEPS ITS 0/1 DOMAIN. A third value would be the pane-index violation in a
     # new place: `if (active_pane == 1) { … } else { … }` appears dozens of times below, including
     # the arms that pick the DELETE target and the copy/move source, and a 2 reads as pane A in
@@ -183,7 +183,6 @@ fn main(): i64 {
     # pane Enter sends to, which is the rule the click path already follows.
     # ⚠ The WANT is published to the renderer raw; `crab_sb_focus_eff` filters it on both sides.
     var sb_focus = 0;
-    var sb_row = 0 - 1;
     # ⭐ THE MENU BAR (M6, canvas turn 2). -1 = collapsed, which is the DEFAULT and what makes it
     # affordable: at 380x220 an always-present bar would cost a listing row forever to show four
     # words. `mb_drop` is separate — the bar can be revealed with nothing dropped, which is the
@@ -202,7 +201,7 @@ fn main(): i64 {
     # not per keypress: the sort arm's per-press `alloc` is a small leak on a heap with no `free()`.
     var rf_lkeep = alloc(CRAB_NAME_MAX);
     var rf_rkeep = alloc(CRAB_NAME_MAX);
-    var rf_sbpath = alloc(CRAB_PATH_MAX);
+    var rf_vpath = alloc(CRAB_PATH_MAX);
     # ⚠ The collision prompt's buffer, allocated ONCE: it is rebuilt every tick while a prompt is up,
     # and a per-tick `alloc` on a heap with no `free()` is a leak measured in ticks.
     var ovbuf = alloc(CRAB_OV_PROMPT_CAP);
@@ -212,6 +211,11 @@ fn main(): i64 {
     # there. That is a platform difference, not a failure.
     var vols = alloc(CRAB_VOLS_MAX * CRAB_VOL_SZ);
     var voln = crab_volumes_build(vols);
+    # ⭐ THE FOLDERS: the places are the top of the sidebar's tree, all closed. Nothing below them is read before
+    # the sidebar is open.
+    var folders = crab_folders();
+    if (folders == 0) { crab_say("crab: folder list alloc failed\n"); return 1; }
+    crab_ft_merge(folders, 0 - 1, places, placen);
     # ⭐ THE VIEW MODE (M5). ⚠ ONE MODE FOR BOTH PANES, like the sort order — a view is a property of
     # how the operator is reading, and two panes in different modes is a display they would have to
     # remember having toggled.
@@ -272,7 +276,7 @@ fn main(): i64 {
     # including the ones that are not in columns view: it must CLEAR the fields as well as set
     # them, or a stale listing survives the view being left. See `crab_cols_sync`.
     crab_cols_sync(rs, view_mode, active_pane, lpath, rpath, pathscr, statbuf);
-    crab_rs_sidebar(rs, sb_open, places, placen, vols, voln, sb_row, sb_focus);
+    crab_rs_sidebar(rs, sb_open, places, placen, vols, voln, folders, sb_focus);
     crab_rs_menubar(rs, mb_sel, mb_drop, mb_item);
     # ⭐⭐ NOTHING IS READ HERE ANY MORE (0.9.4). This used to be an open/read/close of up to 64 KiB
     # on the SELECTION path — the arrow key's own frame — which is exactly what M3 *#03* restructured
@@ -559,6 +563,8 @@ fn main(): i64 {
                 var sdel = dh_event_a(ev);
                 if (crab_pointer_modal(confirm_del, edit_open, menu_open, mb_sel, crab_op_waiting()) == 1) { sdel = 0; }
                 if (sdel != 0) {
+                    # Over the tree of the sidebar it scrolls the tree, sideways with Shift. No pane is under that point.
+                    if (crab_sb_wheel(ptr_x, ptr_y, sdel, crab_shift_held()) == 1) { crab_say("crab: tree scroll\n"); }
                     if (crab_hit(ptr_x, ptr_y, hit) == 1) {
                         var sp = load64(hit);
                         if (sp == 0) { sel_l = crab_scroll_sel(sel_l, ln, sdel); }
@@ -804,19 +810,25 @@ fn main(): i64 {
                     var paneclick = 0;
                     if (pact == CRAB_PA_PANE) { paneclick = 1; }
                     if (pact == CRAB_PA_PLACE) {
-                        # ⛔ THE ROW MAP OWNS THE TRANSLATION, not arithmetic here. With PLACES and
-                        # VOLUMES the sidebar has two sections and two inert headers, so a row is no
-                        # longer `index + 1` — and hand-counting that is exactly what made the
-                        # context menu highlight the wrong verb.
-                        # ⚠ `crab_sb_path` OWNS kind-then-index-then-array (0.8.3). This arm used
-                        # to open-code it, and the keyboard route would have been a second copy free
-                        # to disagree about which array a row belongs to.
-                        var pp = crab_sb_path(sbi, places, placen, vols, voln);
-                        # ⛔⛆ THE CLICK WRITES THE CURSOR TOO. Two producers of one cursor that do not
-                        # both write it drift: click a place, then Tab, and the keyboard would resume
-                        # from wherever the arrows last were rather than from the row under the
-                        # operator's own finger.
-                        if (pp != 0) { sb_row = sbi; }
+                        # ⭐ `crab_sb_press` OWNS WHAT A PRESS IS: on an arrow it opens or closes the
+                        # folder, which the handler of the tree then reads, and the pane stays where it
+                        # is; on a name or a volume it puts the cursor there.
+                        # ⛔⛆ THE CLICK WRITES THE CURSOR TOO, the one the keys move: with two of them, Tab
+                        # after a click would go on from wherever the arrows last were.
+                        var pp = 0;
+                        var sbpr = crab_sb_press(folders, ptr_x, ptr_y);
+                        # ⛔ THE FOLDER THE PANE IS IN IS THE ROW THAT IS MARKED, and a click on it goes nowhere,
+                        # as Enter does: listing it again would drop the pane's marks.
+                        if (sbpr == CRAB_SBP_GO) {
+                            pp = crab_sb_path(folders, vols, voln);
+                            var ppat = lpath;
+                            if (active_pane == 1) { ppat = rpath; }
+                            if (pp == 0) { crab_set_notice("nothing to go to"); }
+                            elif (crab_streq_n(pp, ppat, CRAB_PATH_MAX) == 1) {
+                                pp = 0;
+                                crab_set_notice("the pane is there already");
+                            }
+                        }
                         if (pp != 0) {
                             # ⭐ NAVIGATE THE ACTIVE PANE, not a fixed one. The sidebar is a
                             # destination list; which pane goes there is the operator's existing
@@ -846,15 +858,6 @@ fn main(): i64 {
                             }
                             crab_say("crab: place "); crab_say(pp); crab_say("\n");
                         }
-                        # ⛔⛆ A PRESS THAT DID NOTHING SAYS SO — and this arm was the one place that
-                        # did not. Its KEYBOARD twin has answered "nothing to go to" since 0.9.2
-                        # (`if (sbp != 0) { synth_goto = sbp; } else { ... }`); the pointer road just
-                        # returned, silently, leaving the operator unable to tell a click crab
-                        # ignored from one it never received. That is the exact ambiguity 0.9.5's
-                        # `crab: press btn <n> no action` was added to end, in the same surface.
-                        # ⚠ Reachable the moment ANY sidebar row has no path — which is what a
-                        # smart-folder section would be.
-                        if (pp == 0) { crab_set_notice("nothing to go to"); }
                     }
                     # ⚠ Nested rather than `else if`, which cyrius does not have.
                     if (paneclick == 1) {
@@ -1485,14 +1488,15 @@ fn main(): i64 {
                             }
                             var sbon_k = crab_sidebar_shown(w, pv_open, sb_open);
                             if (u == 0x2B) {                                       # Tab
-                                var nf = crab_sb_focus_toggle(sb_focus, sbon_k, placen, voln);
+                                var nf = crab_sb_focus_toggle(sb_focus, sbon_k, crab_ft_n(folders) + voln);
                                 if ((nf == 1) && (sb_focus == 0)) {
-                                    # ⛔ THE CURSOR IS SEEDED FROM THE FIRST ROW, NEVER FROM WHERE THE
-                                    # PANE IS. A location is usually an ANCESTOR of the pane's path,
-                                    # so seeding from it would make Tab-then-Enter navigate the pane
-                                    # UP and clear its marks — from a gesture that reads as a no-op.
-                                    if (sb_row < 0) { sb_row = crab_sb_first_row(placen, voln); }
-                                    crab_set_notice("sidebar: arrows move, Enter goes, Tab returns");
+                                    # ⭐ THE KEYS BEGIN WHERE THE PANE IS, because the cursor is there: the tree shows
+                                    # that very folder. (The flat list had only a place somewhere above it, and
+                                    # Enter on that would have sent the pane up.) On nothing, the first row.
+                                    if (crab_sb_path(folders, vols, voln) == 0) {
+                                        crab_sb_move(folders, CRAB_SBK_HOME, voln);
+                                    }
+                                    crab_set_notice("arrows move and open, Enter goes, Tab returns");
                                 }
                                 if ((nf == 0) && (sb_focus == 1)) { crab_set_notice("panes"); }
                                 if ((nf == 0) && (sb_focus == 0)) {
@@ -1504,10 +1508,9 @@ fn main(): i64 {
                                 sb_focus = nf;
                                 u = 0;
                             }
-                            if ((crab_op_waiting() == 0) && (crab_sb_focus_eff(sb_focus, sbon_k, placen, voln) == 1)) {
+                            if ((crab_op_waiting() == 0) && (crab_sb_focus_eff(sb_focus, sbon_k, crab_ft_n(folders) + voln) == 1)) {
                                 var sbk = crab_sb_key(u, crab_op_active());
-                                if (sbk == CRAB_SBK_UP) { sb_row = crab_sb_step(sb_row, 0 - 1, placen, voln); u = 0; }
-                                if (sbk == CRAB_SBK_DOWN) { sb_row = crab_sb_step(sb_row, 1, placen, voln); u = 0; }
+                                if (crab_sb_move(folders, sbk, voln) == 1) { u = 0; }
                                 if (sbk == CRAB_SBK_LEAVE) { sb_focus = 0; crab_set_notice("panes"); u = 0; }
                                 if (sbk == CRAB_SBK_EAT) {
                                     # ⛔⛆ THE MUTATING VERBS ARE EATEN, AND REFUSED OUT LOUD. Without
@@ -1525,9 +1528,14 @@ fn main(): i64 {
                                     # body that used to be here is now the one arm below, because
                                     # `Go` needs the same twenty lines and two copies of a navigation
                                     # is how the two start to differ. See `synth_goto`.
-                                    var sbp = crab_sb_path(sb_row, places, placen, vols, voln);
-                                    if (sbp != 0) { synth_goto = sbp; }
-                                    else { crab_set_notice("nothing to go to"); }
+                                    # ⛔ WHERE THE PANE IS ALREADY, ENTER GOES NOWHERE: listing it again would
+                                    # drop its marks, on the row the keys begin on.
+                                    var sbp = crab_sb_path(folders, vols, voln);
+                                    var sbat = lpath;
+                                    if (active_pane == 1) { sbat = rpath; }
+                                    if (sbp == 0) { crab_set_notice("nothing to go to"); }
+                                    elif (crab_streq_n(sbp, sbat, CRAB_PATH_MAX) == 1) { crab_set_notice("the pane is there already"); }
+                                    else { synth_goto = sbp; }
                                     u = 0;
                                 }
                             }
@@ -2030,23 +2038,16 @@ fn main(): i64 {
                                     if (rn > 0) { if (load8(rf_rkeep) != 0) { rf_fr = crab_index_of(rbuf, rn, rf_rkeep); } }
                                     sel_l = crab_refresh_sel(rf_osl, rf_fl, ln);
                                     sel_r = crab_refresh_sel(rf_osr, rf_fr, rn);
-                                    # ⭐ THE SIDEBAR'S MODELS, re-read into the same buffers. The
-                                    # keyboard cursor is a ROW into a model that just changed — as
-                                    # stale as a mark — so its PATH is copied out first (the pointer
-                                    # `crab_sb_path` hands back points INTO the buffer being rebuilt)
-                                    # and the cursor is re-seated by EXACT path, or dropped.
-                                    store8(rf_sbpath, 0);
-                                    var rf_sbkind = CRAB_SB_NONE;
-                                    if (sb_row >= 0) {
-                                        var rf_sp = crab_sb_path(sb_row, places, placen, vols, voln);
-                                        if (rf_sp != 0) { crab_strcpy_n(rf_sbpath, rf_sp, CRAB_PATH_MAX); }
-                                        rf_sbkind = crab_sb_row_kind(sb_row, placen, voln);
-                                    }
+                                    # ⭐ THE SIDEBAR'S MODELS, re-read into the same buffers. A volume's number is an
+                                    # index into one of them, so its PATH is copied out first (the pointer
+                                    # `crab_vol_prefix` hands back points INTO the buffer being rebuilt).
+                                    # The folders are known by ids, and stay open as they were.
+                                    store8(rf_vpath, 0);
+                                    var rf_vp = crab_vol_prefix(vols, voln, crab_ft_vol(folders));
+                                    if (rf_vp != 0) { crab_strcpy_n(rf_vpath, rf_vp, CRAB_PATH_MAX); }
                                     placen = crab_places_build(places, pathscr, statbuf);
                                     voln = crab_volumes_build(vols);
-                                    # ⚠ The SECTION goes with the path: `/` is both the Root place and
-                                    # the root volume on agnos, and a cursor comes back to its own kind.
-                                    sb_row = crab_sb_row_for_path(rf_sbpath, rf_sbkind, places, placen, vols, voln);
+                                    crab_ft_refresh(folders, places, placen, rf_vpath, vols, voln);
                                     crab_set_notice("refreshed");
                                     crab_say("crab: refresh\n");
                                 }
@@ -2239,11 +2240,10 @@ fn main(): i64 {
                     # answering one held key. ⚠ It asks `crab_sb_focus_eff` and `crab_sb_key`, the
                     # same pair the press path asks, rather than reading `sb_focus` raw.
                     var rsbon = crab_sidebar_shown(w, pv_open, sb_open);
-                    var rsbf = crab_sb_focus_eff(sb_focus, rsbon, placen, voln);
+                    var rsbf = crab_sb_focus_eff(sb_focus, rsbon, crab_ft_n(folders) + voln);
                     var rsbk = CRAB_SBK_NONE;
                     if (rsbf == 1) { rsbk = crab_sb_key(held_key, crab_op_active()); }
-                    if (rsbk == CRAB_SBK_UP) { sb_row = crab_sb_step(sb_row, 0 - 1, placen, voln); }
-                    if (rsbk == CRAB_SBK_DOWN) { sb_row = crab_sb_step(sb_row, 1, placen, voln); }
+                    crab_sb_move(folders, rsbk, voln);
                     if (rsbf == 0) {
                         var rstep = crab_row_step(view_mode, active_pane);
                         if ((held_key == 0x52) || (held_key == 0x0E)) {
@@ -2402,6 +2402,13 @@ fn main(): i64 {
                 }
             }
         }
+        # ⭐ THE TREE OF THE SIDEBAR CATCHES UP: one open folder per tick that a listing or a write of crab's may
+        # have changed. ⚠ A frame only when that made a difference, for the reason above.
+        if ((running == 1) && (ev == 0) && (crab_op_active() == 0)) {
+            if (crab_sidebar_shown(w, pv_open, sb_open) == 1) {
+                if (crab_ft_step(folders) == 1) { frame_due = CRAB_FRAME_HARD; }
+            }
+        }
         # 🦀 BUELLER. ⛔ ITS OWN IDLE BRANCH, because there is NO unconditional per-tick redraw to
         # ride: every other idle-path `crab_render` fires only when it did work — the tray when a
         # step moved bytes, the gallery when a picture landed — deliberately, so the idle loop does
@@ -2527,7 +2534,13 @@ fn main(): i64 {
                 crab_rs_preview(rs, pv_open);
                 crab_rs_view(rs, view_mode);
                 crab_cols_sync(rs, view_mode, active_pane, lpath, rpath, pathscr, statbuf);
-                crab_rs_sidebar(rs, sb_open, places, placen, vols, voln, sb_row, sb_focus);
+                # ⭐ THE TREE SHOWS WHERE THE ACTIVE PANE IS. Asked here and not at each of the places that move a pane:
+                # it compares one path, and reads folders only when that is another one than in the last frame.
+                var sbon_f = crab_sidebar_shown(w, pv_open, sb_open);
+                if (sbon_f == 1) {
+                    crab_ft_follow(folders, fpath, crab_sb_focus_eff(sb_focus, sbon_f, crab_ft_n(folders) + voln), vols, voln);
+                }
+                crab_rs_sidebar(rs, sb_open, places, placen, vols, voln, folders, sb_focus);
                 crab_rs_menubar(rs, mb_sel, mb_drop, mb_item);
                 # ⭐ `crab_pv_publish` is a lookup in a path-keyed cache and costs ZERO syscalls; the read lives
                 # on the idle tick. It publishes the SELECTION of the ACTIVE pane, the one the status line reads.

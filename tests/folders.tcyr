@@ -1,0 +1,744 @@
+# tests/folders.tcyr — the tree of folders in the sidebar. HOST, over real folders in build/ft.
+#
+# The list (`src/folders.cyr`), what reads the disk for it (`src/app.cyr`), and the mouse and the keys on the laid-out
+# sidebar (`src/ui.cyr`): the same functions the event loop calls, which only agnos runs.
+include "src/app.cyr"
+
+var f_ft = 0;
+var f_rs = 0;
+var f_surf = 0;
+var f_places = 0;
+var f_vols = 0;
+var f_voln = 0;
+var f_path = 0;
+var f_buf = 0;
+var f_num = 0;
+var f_cell = 0;
+var f_focus = 0;
+var f_root = 0;               # build/ft, absolute
+
+# "<root>/<rel>", in one of four buffers in turn.
+var f_bufs = 0;
+var f_at = 0;
+fn p(rel): i64 {
+    f_at = (f_at + 1) % 4;
+    var b = f_bufs + f_at * CRAB_PATH_MAX;
+    if (load8(rel) == 0) { crab_strcpy_n(b, f_root, CRAB_PATH_MAX); return b; }
+    crab_join_n(b, CRAB_PATH_MAX, f_root, rel);
+    return b;
+}
+fn mk(rel): i64 { return sys_mkdir(p(rel), 0x1ED); }
+fn file(rel): i64 {
+    var fd = sys_open(p(rel), O_WRONLY | O_CREAT | O_TRUNC, 0x1A4);
+    if (fd >= 0) { sys_close(fd); }
+    return fd;
+}
+
+# Remove a tree without the code under test.
+fn wipe(path): i64 {
+    var raw = alloc(8192);
+    var child = alloc(512);
+    var fd = sys_open(path, O_RDONLY, 0);
+    if (fd < 0) { return 0; }
+    var got = sys_getdents64(fd, raw, 8192);
+    while (got > 0) {
+        var off = 0;
+        while (off < got) {
+            var nm = raw + off + 19;
+            if ((crab_streq_n(nm, ".", 3) == 0) && (crab_streq_n(nm, "..", 4) == 0)) {
+                crab_join_n(child, 512, path, nm);
+                if (load8(raw + off + 18) == 4) { wipe(child); } else { sys_unlink(child); }
+            }
+            off = off + (load8(raw + off + 16) | (load8(raw + off + 17) << 8));
+        }
+        got = sys_getdents64(fd, raw, 8192);
+    }
+    sys_close(fd);
+    sys_rmdir(path);
+    return 0;
+}
+
+fn place(i, label, path): i64 {
+    crab_strcpy_n(f_places + i * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, label, CRAB_PLACE_LABEL_MAX);
+    crab_strcpy_n(f_places + i * CRAB_PLACE_SZ + CRAB_PLACE_PATH, path, CRAB_PATH_MAX);
+    return 0;
+}
+fn vol(i, path): i64 {
+    store64(f_vols + i * CRAB_VOL_SZ + CRAB_VOL_BACKEND, i + 1);
+    crab_strcpy_n(f_vols + i * CRAB_VOL_SZ + CRAB_VOL_PREFIX, path, 64);
+    return 0;
+}
+
+# A new list with the places Home (the root of the fixture), Docs (in it) and Root.
+fn fresh(): i64 {
+    place(0, "Home", p(""));
+    place(1, "Docs", p("docs"));
+    place(2, "Root", "/");
+    f_ft = crab_ft_new(&crab_ft_on);
+    f_voln = 0;
+    f_focus = 0;
+    crab_strcpy_n(f_path, p(""), CRAB_PATH_MAX);
+    return crab_ft_merge(f_ft, 0 - 1, f_places, 3);
+}
+
+# What the event loop does for a frame.
+fn frame(): i64 {
+    var on = crab_sidebar_shown(dh_surface_width(f_surf), 0, 1);
+    if (on == 1) { crab_ft_follow(f_ft, f_path, f_focus, f_vols, f_voln); }
+    crab_rs_reset(f_rs);
+    crab_rs_pane(f_rs, 0, f_buf, 2, f_path, f_num, f_num, CRAB_PANE_OK, 0, 0, f_cell);
+    crab_rs_pane(f_rs, 1, f_buf, 2, "/", f_num, f_num, CRAB_PANE_OK, 0, 0, f_cell);
+    crab_rs_sidebar(f_rs, 1, f_places, 3, f_vols, f_voln, f_ft, f_focus);
+    return crab_render(f_surf, 0, f_rs);
+}
+fn go(path): i64 { crab_strcpy_n(f_path, path, CRAB_PATH_MAX); return frame(); }
+
+fn tree(): i64 { return load64(f_ft + CRAB_FT_TREE); }
+fn rows(): i64 { return dh_tree_content_h(crab_tree_widget()) / CRAB_SB_ROW_H; }
+fn cur(): i64 { return crab_ft_path(f_ft, crab_ft_cur(f_ft)); }
+fn t_streq(a, b): i64 { return crab_streq_n(a, b, CRAB_PATH_MAX); }
+fn cur_is(path): i64 { return crab_streq_n(cur(), path, CRAB_PATH_MAX); }
+
+# The first folder at `path` in the list, or -1; and the second.
+fn idx(path): i64 {
+    var i = 0;
+    while (i < crab_ft_n(f_ft)) {
+        if (crab_streq_n(crab_ft_path(f_ft, i), path, CRAB_PATH_MAX) == 1) { return i; }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn is_open(path): i64 { return dh_tree_is_open(tree(), crab_ft_id(f_ft, idx(path))); }
+
+# Where the row of folder `i` is on the screen, or -1 when it is not in view. By asking what is there.
+fn row_y(i): i64 {
+    var w = crab_tree_widget();
+    var y = dh_widget_y(w) + 2;
+    var id: i64[1];
+    while (y < dh_widget_y(w) + dh_widget_h(w)) {
+        if (dh_tree_at(w, dh_widget_x(w) + 100, y, &id) != DH_TREE_NONE) {
+            if (id[0] == crab_ft_id(f_ft, i)) { return y; }
+        }
+        y = y + 4;
+    }
+    return 0 - 1;
+}
+# A press on the arrow, and on the name, of folder `i`.
+fn arrow(i): i64 {
+    var x = dh_widget_x(crab_tree_widget()) + load64(crab_ft_at(f_ft, i) + CRAB_FN_DEPTH) * DH_TREE_STEP + 8;
+    var r = crab_sb_press(f_ft, x - dh_tree_scroll_x(tree()), row_y(i));
+    frame();
+    return r;
+}
+fn name(i): i64 { return crab_sb_press(f_ft, dh_widget_x(crab_tree_widget()) + 100, row_y(i)); }
+# A key, as the loop has it: what it means, and then the move.
+fn key(u): i64 {
+    var r = crab_sb_move(f_ft, crab_sb_key(u, 0), f_voln);
+    frame();
+    return r;
+}
+fn said(what): i64 {
+    var n = crab_get_notice();
+    if (n == 0) { return 0; }
+    var i = 0;
+    while (load8(what + i) != 0) { if (load8(n + i) != load8(what + i)) { return 0; } i = i + 1; }
+    return 1;
+}
+
+# ---- the list -------------------------------------------------------------------------------
+
+fn rec(i, nm): i64 { return crab_rec_fill(f_buf + i * CRAB_REC_SZ, nm, strlen(nm), CRAB_KIND_DIR); }
+
+fn t_merge(): i64 {
+    test_group("the list: what is read into it, and what was there before");
+    assert_eq(fresh(), 3, "three places");
+    assert_eq(t_streq(crab_ft_name(f_ft, 0), "Home"), 1, "a place has its label");
+    var n: i64[3];
+    assert_eq(crab_ft_node(f_ft, 0, &n), 1, "a node");
+    assert_eq(n[2], 1, "with an arrow, because nobody knows yet what is in it");
+    assert_eq(crab_ft_node(f_ft, 3, &n), 0, "and none past the end");
+    rec(0, "alpha"); rec(1, "beta"); rec(2, "gamma");
+    assert_eq(crab_ft_merge(f_ft, 0, f_buf, 3), 3, "three folders in Home");
+    assert_eq(crab_ft_n(f_ft), 6, "are in the list");
+    assert_eq(t_streq(crab_ft_path(f_ft, 2), p("beta")), 1, "after it, with their paths");
+    assert_eq(t_streq(crab_ft_name(f_ft, 2), "beta"), 1, "and their names");
+    assert_eq(t_streq(crab_ft_name(f_ft, 4), "Docs"), 1, "and the next place after them");
+    var beta = crab_ft_id(f_ft, 2);
+    rec(0, "one"); rec(1, "two");
+    crab_ft_merge(f_ft, 2, f_buf, 2);
+    dh_tree_open(tree(), beta, 1);
+    crab_ft_to(f_ft, 3);
+    var one = crab_ft_id(f_ft, 3);
+    var gen = load64(f_ft + CRAB_FT_GEN);
+    # The same again: nothing changed, and nobody is told so.
+    rec(0, "alpha"); rec(1, "beta"); rec(2, "gamma");
+    crab_ft_merge(f_ft, 0, f_buf, 3);
+    assert_eq(load64(f_ft + CRAB_FT_GEN), gen, "read again as it was: no change");
+    # alpha is gone, and one came before and one after beta.
+    rec(0, "aaa"); rec(1, "beta"); rec(2, "bob"); rec(3, "gamma");
+    assert_eq(crab_ft_merge(f_ft, 0, f_buf, 4), 4, "four now");
+    assert(load64(f_ft + CRAB_FT_GEN) > gen, "a change");
+    assert_eq(crab_ft_n(f_ft), 9, "nine in all");
+    assert_eq(crab_ft_id(f_ft, 2), beta, "beta is who it was");
+    assert_eq(dh_tree_is_open(tree(), beta), 1, "and still open");
+    assert_eq(crab_ft_id(f_ft, 3), one, "with what is below it");
+    assert_eq(crab_ft_cur(f_ft), 3, "the cursor stayed on its folder");
+    assert_eq(idx(p("alpha")), 0 - 1, "alpha is not there");
+    assert_eq(crab_ft_end(f_ft, 0), 7, "Home ends before Docs");
+    # What goes takes what is below it along, and what was kept for it.
+    rec(0, "gamma");
+    crab_ft_merge(f_ft, 0, f_buf, 1);
+    assert_eq(crab_ft_n(f_ft), 4, "Home, gamma, Docs, Root");
+    assert_eq(crab_ft_cur(f_ft), 0 - 1, "the cursor's folder is gone, so it is nowhere");
+    assert_eq(dh_tree_is_open(tree(), beta), 0, "nothing is kept of beta");
+    crab_ft_merge(f_ft, 0, f_buf, 0);
+    assert_eq(crab_ft_n(f_ft), 3, "none at all");
+    crab_ft_node(f_ft, 0, &n);
+    assert_eq(n[2], 0, "a folder with nothing in it has no arrow");
+
+    # More than there is room for
+    var many = alloc(CRAB_FT_MAX * CRAB_REC_SZ);
+    var i = 0;
+    while (i < CRAB_FT_MAX) {
+        var nm = many + i * CRAB_REC_SZ;
+        memset(nm, 0, CRAB_REC_SZ);
+        store8(nm, 97 + i / 676); store8(nm + 1, 97 + (i / 26) % 26); store8(nm + 2, 97 + i % 26);
+        i = i + 1;
+    }
+    assert_eq(crab_ft_merge(f_ft, 0, many, 1000), 1000, "a thousand folders");
+    assert_eq(load64(f_ft + CRAB_FT_CUT), 0, "all of them");
+    assert_eq(crab_ft_merge(f_ft, 1, many, CRAB_FT_MAX), CRAB_FT_MAX - 1003, "as many as there is room for");
+    assert_eq(load64(f_ft + CRAB_FT_CUT), 1, "and it says that there were more");
+    assert_eq(crab_ft_n(f_ft), CRAB_FT_MAX, "the list is full");
+    assert_eq(t_streq(crab_ft_name(f_ft, CRAB_FT_MAX - 1), "Root"), 1, "with all that was after them");
+    assert_eq(crab_ft_merge(f_ft, 0, many, 2), 2, "and empties again");
+    assert_eq(crab_ft_n(f_ft), 3 + 2 + (CRAB_FT_MAX - 1003), "the first of them kept what is below it");
+
+    # A path crab could not use
+    fresh();
+    var deep = f_buf;
+    i = 0;
+    while (i < 250) { store8(deep + i, 120); i = i + 1; }
+    store8(deep + 250, 0);
+    assert_eq(crab_ft_merge(f_ft, 0, f_buf, 1), 0, "a path that is too long is left out");
+    assert_eq(load64(f_ft + CRAB_FT_CUT), 1, "and that is said");
+    return 0;
+}
+
+# ---- the disk -------------------------------------------------------------------------------
+
+fn t_read(): i64 {
+    test_group("reading a folder: the folders in it, by name, and nothing else");
+    fresh();
+    assert_eq(crab_ft_read(f_ft, 0), 5, "five folders");
+    assert_eq(t_streq(crab_ft_name(f_ft, 1), "Beta"), 1, "by name, whatever the case");
+    assert_eq(t_streq(crab_ft_name(f_ft, 2), "docs"), 1, "docs");
+    assert_eq(t_streq(crab_ft_name(f_ft, 3), "empty"), 1, "empty");
+    assert_eq(t_streq(crab_ft_name(f_ft, 4), "many"), 1, "many");
+    assert_eq(t_streq(crab_ft_name(f_ft, 5), "projects"), 1, "projects");
+    assert_eq(idx(p("file.txt")), 0 - 1, "a file is not one");
+    assert_eq(idx(p("loop")), 0 - 1, "and neither is a link to a folder");
+    assert_eq(crab_ft_read(f_ft, idx(p("many"))), 200, "more than one batch of them");
+    assert_eq(load64(f_ft + CRAB_FT_CUT), 0, "whole");
+    assert_eq(crab_ft_read(f_ft, idx(p("empty"))), 0, "none");
+    # As many as are kept, and one more
+    var i = 200;
+    var nm = alloc(16);
+    while (i < CRAB_MAX_ENTRIES) { crab_strcpy_n(nm, "many/", 16); crab_u2s(nm + 5, i); mk(nm); i = i + 1; }
+    assert_eq(crab_ft_read(f_ft, idx(p("many"))), CRAB_MAX_ENTRIES, "as many as are kept");
+    assert_eq(load64(f_ft + CRAB_FT_CUT), 0, "that is all of them, and nothing says otherwise");
+    mk("many/zz");
+    assert_eq(crab_ft_read(f_ft, idx(p("many"))), CRAB_MAX_ENTRIES, "one more is not kept");
+    assert_eq(load64(f_ft + CRAB_FT_CUT), 1, "and that is said");
+    mk("gone");
+    crab_ft_read(f_ft, 0);
+    sys_rmdir(p("gone"));
+    var n = crab_ft_n(f_ft);
+    assert_eq(crab_ft_read(f_ft, idx(p("gone"))), 0 - 1, "one that cannot be read");
+    assert_eq(crab_ft_n(f_ft), n, "leaves the list as it was");
+    var fd = sys_open(p("file.txt"), O_RDONLY, 0);
+    sys_close(fd);
+    i = 0;
+    while (i < 100) { crab_ft_read(f_ft, idx(p("gone"))); crab_ft_read(f_ft, 0); i = i + 1; }
+    var fd2 = sys_open(p("file.txt"), O_RDONLY, 0);
+    sys_close(fd2);
+    assert_eq(fd2, fd, "and no file is left open");
+    return 0;
+}
+
+# ---- the parts ------------------------------------------------------------------------------
+
+fn t_parts(): i64 {
+    test_group("the parts: room, the way down, and what is on a row");
+    fresh();
+    crab_ft_read(f_ft, 0);
+    var projects = idx(p("projects"));
+    crab_ft_read(f_ft, projects);
+    # More room keeps what is there, and is never more than the most.
+    var id = crab_ft_id(f_ft, projects);
+    var n = crab_ft_n(f_ft);
+    assert_eq(crab_ft_room(f_ft, 100), 1, "room for a hundred");
+    assert_eq(load64(f_ft + CRAB_FT_CAP), 128, "is room for twice as many as before");
+    assert_eq(crab_ft_n(f_ft), n, "with as many in it");
+    assert_eq(crab_ft_id(f_ft, projects), id, "and the same ones");
+    crab_ft_room(f_ft, CRAB_FT_MAX * 3);
+    assert_eq(load64(f_ft + CRAB_FT_CAP), CRAB_FT_MAX, "and never more than the most");
+    # One step toward a path
+    assert_eq(crab_ft_toward(f_ft, 0, p("projects/cyrius/src")), projects, "from Home toward src: projects");
+    assert_eq(crab_ft_toward(f_ft, projects, p("projects/cyrius/src")), idx(p("projects/cyrius")), "then cyrius");
+    assert_eq(crab_ft_toward(f_ft, 0, p("project")), 0 - 1, "a name that is only the beginning of one is none");
+    assert_eq(crab_ft_toward(f_ft, idx(p("projects/cyrius")), p("projects/cyrius/src")), 0 - 1, "nor is one that was not read");
+    # On a row, or in something that is closed
+    assert_eq(crab_ft_open_to(f_ft, 0), 1, "a place always is");
+    assert_eq(crab_ft_open_to(f_ft, projects), 0, "what is in it is not while it is closed");
+    dh_tree_open(tree(), crab_ft_id(f_ft, projects), 1);
+    assert_eq(crab_ft_open_to(f_ft, projects + 1), 0, "open further down is not enough");
+    dh_tree_open(tree(), crab_ft_id(f_ft, 0), 1);
+    assert_eq(crab_ft_open_to(f_ft, projects + 1), 1, "all the way is");
+    assert_eq(crab_ft_open_to(f_ft, 0 - 1), 0, "nothing is on none");
+    # The reader by itself
+    assert_eq(crab_ft_list(p("nowhere")), 0 - 1, "no such folder");
+    assert_eq(crab_ft_list(p("file.txt")), 0 - 1, "a file is none");
+    assert_eq(crab_ft_list(p("projects")), 2, "two");
+    assert_eq(t_streq(crab_ft_buf, "agnos"), 1, "agnos first");
+    # The volumes, by exactly their path
+    vol(0, "/");
+    vol(1, "/mnt/fat");
+    assert_eq(crab_vol_at("/mnt/fat", f_vols, 2), 1, "a volume by its path");
+    assert_eq(crab_vol_at("/mnt/fat/x", f_vols, 2), 0 - 1, "not by one that is in it");
+    assert_eq(crab_vol_at("/mnt/fat", f_vols, 1), 0 - 1, "nor when it is gone");
+    memset(f_vols, 0, CRAB_VOLS_MAX * CRAB_VOL_SZ);
+    # The program's own list is made once
+    var one = crab_folders();
+    assert(one != 0, "there is one");
+    assert_eq(crab_folders(), one, "and only one");
+    return 0;
+}
+
+# ---- the mouse ------------------------------------------------------------------------------
+
+fn t_mouse(): i64 {
+    test_group("the mouse: an arrow opens, a name goes");
+    fresh();
+    frame();
+    assert_eq(rows(), 3, "the places, all closed");
+    assert_eq(cur_is(p("")), 1, "the cursor is where the pane is");
+    assert_eq(arrow(0), CRAB_SBP_FLIP, "a press on the arrow of Home");
+    assert_eq(rows(), 8, "five folders more");
+    assert_eq(cur_is(p("")), 1, "the cursor stays, and the pane with it");
+    var pj = idx(p("projects"));
+    assert_eq(load64(crab_ft_at(f_ft, pj) + CRAB_FN_READ), 0, "what is in them nobody asked yet");
+    assert_eq(arrow(pj), CRAB_SBP_FLIP, "one further in");
+    assert_eq(rows(), 10, "agnos and cyrius");
+    var cy = idx(p("projects/cyrius"));
+    assert_eq(name(cy), CRAB_SBP_GO, "a press on a name");
+    assert_eq(t_streq(crab_sb_path(f_ft, f_vols, f_voln), p("projects/cyrius")), 1, "goes to that folder");
+    var y = dh_tree_scroll_y(tree());
+    go(p("projects/cyrius"));
+    assert_eq(crab_ft_cur(f_ft), cy, "the cursor is on it");
+    assert_eq(dh_tree_scroll_y(tree()), y, "and nothing moved under the pointer");
+    assert_eq(is_open(p("projects/cyrius")), 0, "going there does not open it");
+    # Closed, and open again with what was open in it. The disk is not asked: this folder would be gone.
+    arrow(0);
+    assert_eq(rows(), 3, "closed");
+    mk("later");
+    arrow(0);
+    assert_eq(rows(), 10, "open as it was");
+    assert_eq(idx(p("later")), 0 - 1, "and not read twice");
+    sys_rmdir(p("later"));
+    # What says something
+    crab_clear_notice();
+    arrow(idx(p("empty")));
+    assert_eq(said("no folders in empty"), 1, "a folder with none in it says so");
+    var n: i64[3];
+    crab_ft_node(f_ft, idx(p("empty")), &n);
+    assert_eq(n[2], 0, "and has no arrow any more");
+    mk("gone");
+    crab_ft_read(f_ft, 0);
+    sys_rmdir(p("gone"));
+    frame();
+    arrow(idx(p("gone")));
+    assert_eq(said("cannot read gone"), 1, "one that cannot be read says so");
+    assert_eq(is_open(p("gone")), 0, "is closed again");
+    crab_ft_node(f_ft, idx(p("gone")), &n);
+    assert_eq(n[2], 1, "and can be tried again");
+    # Beside the rows
+    var w = crab_sidebar_widget();
+    assert_eq(crab_sb_press(f_ft, dh_widget_x(w) + 4, dh_widget_y(w) + 4), CRAB_SBP_NONE, "the heading is nothing");
+    assert_eq(crab_sb_press(f_ft, 700, 100), CRAB_SBP_NONE, "nor is a pane");
+    return 0;
+}
+
+fn t_volumes(): i64 {
+    test_group("the volumes stay below the tree, and the cursor is on one row of the two");
+    fresh();
+    vol(0, "/");
+    vol(1, "/mnt/fat");
+    f_voln = 2;
+    frame();
+    var w = crab_volumes_widget();
+    assert(w != 0, "there are volumes");
+    assert_eq(dh_widget_y(w) + dh_widget_h(w), dh_widget_y(crab_sidebar_widget()) + dh_widget_h(crab_sidebar_widget()),
+      "at the bottom");
+    assert_eq(dh_widget_y(crab_tree_widget()) + dh_widget_h(crab_tree_widget()), dh_widget_y(w), "right below the tree");
+    var row = dh_list_row_at(w, 2);
+    assert_eq(crab_sidebar_hit(dh_widget_x(row) + 4, dh_widget_y(row) + 4), 2, "the second volume");
+    assert_eq(crab_sidebar_hit(dh_widget_x(w) + 4, dh_widget_y(w) + 4), 0 - 1, "their heading is nothing");
+    assert_eq(crab_sb_press(f_ft, dh_widget_x(row) + 4, dh_widget_y(row) + 4), CRAB_SBP_GO, "a press on it goes");
+    assert_eq(t_streq(crab_sb_path(f_ft, f_vols, f_voln), "/mnt/fat"), 1, "to where it is mounted");
+    assert_eq(crab_ft_cur(f_ft), 0 - 1, "and the tree has no cursor");
+    go("/mnt/fat");
+    assert_eq(crab_ft_vol(f_ft), 1, "it stays there");
+    assert_eq(dh_list_selected(crab_volumes_widget()), 2, "and is seen");
+    # A folder that no other row is closer to
+    go("/mnt/fat/photos");
+    assert_eq(crab_ft_vol(f_ft), 1, "below a volume that the tree does not reach");
+    go("/mnt/fatter");
+    assert_eq(crab_ft_vol(f_ft), 0 - 1, "not a name that only begins like it");
+    assert_eq(crab_vol_of("/", 1, f_vols, 2), 0 - 1, "a volume that says no more than the folder does not have it");
+    go(p("docs"));
+    assert_eq(crab_ft_vol(f_ft), 0 - 1, "back in the tree");
+    assert_eq(cur_is(p("docs")), 1, "on the folder");
+    # Half the height at most
+    var i = 0;
+    while (i < 8) { vol(i, "/mnt/fat"); i = i + 1; }
+    f_voln = 8;
+    crab_ft_to_vol(f_ft, 7);
+    store8(f_ft + CRAB_FT_AT, 0);
+    go("/mnt/fat");
+    assert(dh_widget_h(crab_tree_widget()) > 100, "eight volumes leave the tree half of it");
+    assert(dh_widget_scroll_y(crab_volumes_widget()) > 0, "and scroll to the cursor");
+    memset(f_vols, 0, CRAB_VOLS_MAX * CRAB_VOL_SZ);
+    return 0;
+}
+
+# ---- the keys -------------------------------------------------------------------------------
+
+fn t_keys(): i64 {
+    test_group("the keys: over the folders that are open, and on to the volumes");
+    fresh();
+    vol(0, "/");
+    vol(1, "/mnt/fat");
+    f_voln = 2;
+    f_focus = 1;
+    frame();
+    assert_eq(dh_focus_get() == crab_tree_widget(), 1, "the tree has them");
+    assert_eq(cur_is(p("")), 1, "they begin where the pane is");
+    assert_eq(key(0x4F), 1, "Right");
+    assert_eq(rows(), 8, "opens it, and it is read");
+    assert_eq(cur_is(p("")), 1, "without moving");
+    key(0x4F);
+    assert_eq(cur_is(p("Beta")), 1, "Right again goes in");
+    key(0x51); key(0x0D);
+    assert_eq(cur_is(p("empty")), 1, "Down, and j");
+    key(0x52); key(0x0E);
+    assert_eq(cur_is(p("Beta")), 1, "Up, and k");
+    key(0x50);
+    assert_eq(cur_is(p("")), 1, "Left goes out");
+    key(0x0B);
+    assert_eq(rows(), 3, "and h closes");
+    assert_eq(crab_ft_fresh(f_ft, 0), 1, "what was read is kept");
+    key(0x4D);
+    assert_eq(cur_is("/"), 1, "End is the last folder");
+    assert_eq(t_streq(crab_sb_path(f_ft, f_vols, f_voln), "/"), 1, "which is what Enter would go to");
+    key(0x51);
+    assert_eq(crab_ft_vol(f_ft), 0, "Down from it is the first volume");
+    assert_eq(crab_ft_cur(f_ft), 0 - 1, "and only that");
+    assert_eq(dh_focus_get() == crab_volumes_widget(), 1, "which has the keys now");
+    key(0x51);
+    assert_eq(crab_ft_vol(f_ft), 1, "the second");
+    key(0x51);
+    assert_eq(crab_ft_vol(f_ft), 1, "and no further");
+    key(0x4F); key(0x50);
+    assert_eq(crab_ft_vol(f_ft), 1, "a volume does not open");
+    key(0x52); key(0x52);
+    assert_eq(crab_ft_vol(f_ft), 0 - 1, "Up comes back");
+    assert_eq(cur_is("/"), 1, "to the last folder");
+    key(0x4D);
+    assert_eq(crab_ft_vol(f_ft), 1, "End from the last folder is the last volume");
+    key(0x4A);
+    assert_eq(cur_is(p("")), 1, "Home is the first folder of all");
+    key(0x52);
+    assert_eq(cur_is(p("")), 1, "and there is nothing above it");
+    # The keys go back to the panes, and the cursor to where the pane is.
+    key(0x4D);
+    f_focus = 0;
+    frame();
+    assert_eq(cur_is(p("")), 1, "without the keys it marks where the pane is");
+    # A long folder: the cursor is always in view.
+    f_focus = 1;
+    frame();
+    key(0x4F);
+    crab_ft_to(f_ft, idx(p("many")));
+    key(0x4F);
+    var i = 0;
+    var out = 0;
+    while (i < 60) { key(0x51); if (row_y(crab_ft_cur(f_ft)) < 0) { out = out + 1; } i = i + 1; }
+    assert_eq(out, 0, "sixty times Down, and it was always on the screen");
+    key(0x4E);
+    assert(row_y(crab_ft_cur(f_ft)) >= 0, "Page Down");
+    key(0x4B);
+    assert(row_y(crab_ft_cur(f_ft)) >= 0, "Page Up");
+    # No places at all
+    f_ft = crab_ft_new(&crab_ft_on);
+    go("/nowhere");
+    assert_eq(crab_sb_path(f_ft, f_vols, 0), 0, "nothing to go to");
+    f_voln = 0;
+    assert_eq(key(0x51), 1, "and Down is no harm");
+    f_voln = 2;
+    frame();
+    crab_ft_to(f_ft, 0 - 1);
+    key(0x51);
+    assert_eq(crab_ft_vol(f_ft), 0, "volumes without places are reached");
+    key(0x52);
+    assert_eq(crab_ft_vol(f_ft), 0, "and not left for nothing");
+    memset(f_vols, 0, CRAB_VOLS_MAX * CRAB_VOL_SZ);
+    return 0;
+}
+
+# ---- where the pane is ----------------------------------------------------------------------
+
+fn t_follow(): i64 {
+    test_group("the folder the pane is in is shown, and the way to it is read");
+    fresh();
+    go(p("projects/cyrius/src"));
+    assert_eq(cur_is(p("projects/cyrius/src")), 1, "three levels down from a closed Home");
+    assert(row_y(crab_ft_cur(f_ft)) >= 0, "in view");
+    assert_eq(is_open(p("projects")), 1, "with all of the way open");
+    assert_eq(is_open(p("projects/cyrius/src")), 0, "but not itself");
+    # It stays in the place it was shown in.
+    fresh();
+    go(p("docs/tax"));
+    assert_eq(crab_ft_root(f_ft, p("docs/tax")), idx("/") - 2, "under Docs, which is deeper than Home");
+    var in_docs = crab_ft_cur(f_ft);
+    assert(in_docs > crab_ft_end(f_ft, 0) - 1, "and not under Home");
+    fresh();
+    frame();
+    arrow(0);
+    name(idx(p("docs")));
+    go(p("docs"));
+    assert(crab_ft_cur(f_ft) < crab_ft_end(f_ft, 0), "docs, chosen in Home");
+    go(p("docs/tax"));
+    assert(crab_ft_cur(f_ft) < crab_ft_end(f_ft, 0), "and what is in it is shown there too");
+    go(p("docs"));
+    assert(crab_ft_cur(f_ft) < crab_ft_end(f_ft, 0), "and back");
+    go("/");
+    assert_eq(cur_is("/"), 1, "above Home there is only Root");
+    assert_eq(load64(crab_ft_at(f_ft, crab_ft_cur(f_ft)) + CRAB_FN_DEPTH), 0, "the place");
+    # The other pane is somewhere else, and this one again: each where it was.
+    go(p("projects"));
+    go(p("docs"));
+    go(p("projects"));
+    assert_eq(cur_is(p("projects")), 1, "from one pane to the other and back");
+    # A name that only begins the same
+    fresh();
+    assert_eq(crab_ft_root(f_ft, p("docsy")), 0, "docsy is in Home and not in Docs");
+    # The last folder that is there
+    go(p("loop/cyrius"));
+    assert_eq(cur_is(p("")), 1, "through a link: where the link is");
+    go(p("projects/not/there"));
+    assert_eq(cur_is(p("projects")), 1, "as far as there is something");
+    assert_eq(crab_ft_root(f_ft, "relative"), 0 - 1, "a path that is no path is nowhere");
+    # The wheel is not undone by the next frame
+    fresh();
+    go(p("many"));
+    arrow(idx(p("many")));
+    var w = crab_tree_widget();
+    assert_eq(crab_sb_wheel(dh_widget_x(w) + 20, dh_widget_y(w) + 20, 0 - 3, 0), 1, "the wheel is over it");
+    var y = dh_tree_scroll_y(tree());
+    assert_eq(y, 3 * CRAB_SCROLL_ROWS * CRAB_SB_ROW_H, "toward the end of the list");
+    frame();
+    frame();
+    assert_eq(dh_tree_scroll_y(tree()), y, "and it stays there");
+    assert_eq(cur_is(p("many")), 1, "with the cursor where it was");
+    crab_sb_wheel(dh_widget_x(w) + 20, dh_widget_y(w) + 20, 1, 0);
+    assert(dh_tree_scroll_y(tree()) < y, "and back");
+    assert_eq(crab_sb_wheel(700, 100, 1, 0), 0, "over a pane it is the pane's");
+    # A smaller window
+    fresh();
+    go(p("projects/cyrius/src"));
+    var big = f_surf;
+    f_surf = dh_surface_new(380, 220);
+    frame();
+    assert(row_y(crab_ft_cur(f_ft)) >= 0, "a window made small keeps the folder in view");
+    arrow(idx(p("projects")));
+    f_surf = big;
+    frame();
+    assert_eq(is_open(p("projects")), 0, "and no size opens what somebody closed");
+    return 0;
+}
+
+# ---- what changes ---------------------------------------------------------------------------
+
+fn t_stale(): i64 {
+    test_group("what changed on the disk is read again, when it is to be seen");
+    fresh();
+    frame();
+    arrow(0);
+    arrow(idx(p("projects")));
+    assert_eq(crab_ft_step(f_ft), 0, "nothing to do");
+    mk("projects/new");
+    crab_folders_rec = f_ft;
+    var scr = alloc(CRAB_PATH_MAX);
+    var st = alloc(STAT_BUFSZ);
+    # Every write of crab's ends in this.
+    crab_relist(p("projects"), alloc(CRAB_MAX_ENTRIES * CRAB_REC_SZ), alloc(CRAB_MAX_ENTRIES * 8),
+      alloc(CRAB_MAX_ENTRIES * 8), scr, st);
+    assert_eq(idx(p("projects/new")), 0 - 1, "a listing reads nothing for the tree");
+    assert_eq(crab_ft_step(f_ft), 1, "the idle tick does, and something changed");
+    assert(idx(p("projects/new")) > 0, "the new folder is there");
+    assert_eq(crab_ft_step(f_ft), 0, "once");
+    sys_rmdir(p("projects/new"));
+    crab_ft_touch(f_ft, p("projects"));
+    crab_ft_step(f_ft);
+    assert_eq(idx(p("projects/new")), 0 - 1, "and gone when it is gone");
+    crab_ft_touch(f_ft, p("projects"));
+    assert_eq(crab_ft_step(f_ft), 0, "one that is as it was needs no frame");
+    # One that is closed waits until it is opened
+    frame();
+    arrow(idx(p("projects")));
+    crab_ft_touch(f_ft, "/");
+    mk("projects/new");
+    var i = 0;
+    while (i < 10) { crab_ft_step(f_ft); i = i + 1; }
+    assert_eq(idx(p("projects/new")), 0 - 1, "a closed folder is not read");
+    frame();
+    arrow(idx(p("projects")));
+    assert(idx(p("projects/new")) > 0, "until it is opened");
+    # An open folder that is gone does not keep the tick busy
+    mk("projects/new/a");
+    crab_ft_touch(f_ft, "/");
+    while (crab_ft_stale(f_ft) >= 0) { crab_ft_step(f_ft); }
+    frame();
+    arrow(idx(p("projects/new")));
+    sys_rmdir(p("projects/new/a"));
+    sys_rmdir(p("projects/new"));
+    crab_ft_touch(f_ft, p("projects/new"));
+    i = 0;
+    while ((crab_ft_stale(f_ft) >= 0) && (i < 10)) { crab_ft_step(f_ft); i = i + 1; }
+    assert_eq(i, 1, "it is asked once");
+    crab_ft_touch(f_ft, p("projects"));
+    crab_ft_step(f_ft);
+    assert_eq(idx(p("projects/new")), 0 - 1, "and goes when what it is in is read");
+
+    test_group("the refresh key: the places again, and what was open stays open");
+    fresh();
+    vol(0, "/mnt/fat");
+    vol(1, "/");
+    f_voln = 2;
+    frame();
+    arrow(0);
+    var pj = crab_ft_id(f_ft, idx(p("projects")));
+    place(0, "Home", p(""));
+    place(1, "Root", "/");
+    crab_ft_refresh(f_ft, f_places, 2, "", f_vols, 2);
+    assert_eq(crab_ft_n(f_ft), 7, "Docs is gone");
+    assert_eq(crab_ft_find(f_ft, pj), idx(p("projects")), "Home is as it was");
+    assert_eq(dh_tree_is_open(tree(), crab_ft_id(f_ft, 0)), 1, "and open");
+    assert_eq(crab_ft_stale(f_ft), 0, "and will be read again");
+    assert_eq(cur_is(p("")), 1, "the cursor stayed");
+    crab_ft_to_vol(f_ft, 0);
+    vol(0, "/");
+    vol(1, "/mnt/fat");
+    crab_ft_refresh(f_ft, f_places, 2, "/mnt/fat", f_vols, 2);
+    assert_eq(crab_ft_vol(f_ft), 1, "a cursor on a volume goes with the volume");
+    crab_ft_refresh(f_ft, f_places, 2, "/mnt/fat", f_vols, 1);
+    assert_eq(crab_ft_vol(f_ft), 0 - 1, "and is dropped when that is gone, not moved to another");
+    f_voln = 1;
+    frame();
+    assert_eq(cur_is(p("")), 1, "to where the pane is");
+    memset(f_vols, 0, CRAB_VOLS_MAX * CRAB_VOL_SZ);
+    return 0;
+}
+
+# ---- what a frame costs ---------------------------------------------------------------------
+
+fn t_cost(): i64 {
+    test_group("a frame with the tree costs the heap nothing");
+    fresh();
+    vol(0, "/");
+    f_voln = 1;
+    go(p("many"));
+    f_focus = 1;
+    frame();
+    var m = idx(p("many"));
+    arrow(m);
+    # Everything that is read and grown once
+    var i = 0;
+    while (i < 8) { key(0x51); key(0x4E); key(0x4D); key(0x4A); arrow(0); arrow(0); i = i + 1; }
+    crab_ft_touch(f_ft, "/");
+    while (crab_ft_stale(f_ft) >= 0) { crab_ft_step(f_ft); }
+    var heap = alloc_used();
+    i = 0;
+    while (i < 20) {
+        frame();
+        crab_sb_wheel(20, 60, 0 - 1, 0);
+        frame();
+        key(0x51);
+        key(0x4E);
+        key(0x4D);
+        key(0x4A);
+        arrow(0);
+        arrow(0);
+        go(p("projects/cyrius"));
+        go(p("many"));
+        i = i + 1;
+    }
+    assert_eq(alloc_used() - heap, 0, "two hundred frames that scroll, open, close, move and go");
+    # ⛔ And reading what was read already costs nothing either, however often a pane is listed.
+    i = 0;
+    while (i < 20) {
+        crab_ft_touch(f_ft, "/");
+        while (crab_ft_stale(f_ft) >= 0) { crab_ft_step(f_ft); }
+        i = i + 1;
+    }
+    assert_eq(alloc_used() - heap, 0, "nor does reading it all again, twenty times");
+    return 0;
+}
+
+fn main(): i64 {
+    alloc_init();
+    var cwd = alloc(CRAB_PATH_MAX);
+    syscall(79, cwd, CRAB_PATH_MAX);                 # getcwd: the places are absolute paths
+    f_root = alloc(CRAB_PATH_MAX);
+    crab_join_n(f_root, CRAB_PATH_MAX, cwd, "build/ft");
+    f_bufs = alloc(4 * CRAB_PATH_MAX);
+    f_path = alloc(CRAB_PATH_MAX);
+    f_places = alloc(CRAB_PLACES_MAX * CRAB_PLACE_SZ);
+    memset(f_places, 0, CRAB_PLACES_MAX * CRAB_PLACE_SZ);
+    f_vols = alloc(CRAB_VOLS_MAX * CRAB_VOL_SZ);
+    memset(f_vols, 0, CRAB_VOLS_MAX * CRAB_VOL_SZ);
+    f_buf = alloc(8 * CRAB_REC_SZ);
+    memset(f_buf, 0, 8 * CRAB_REC_SZ);
+    f_num = alloc(64);
+    memset(f_num, 0, 64);
+    f_cell = alloc(8);
+    store64(f_cell, 0);
+    f_rs = crab_rs();
+    f_surf = dh_surface_new(800, 400);
+
+    sys_mkdir("build", 0x1ED);
+    wipe(f_root);
+    mk(""); mk("projects"); mk("projects/cyrius"); mk("projects/cyrius/src"); mk("projects/agnos");
+    mk("docs"); mk("docs/tax"); mk("Beta"); mk("empty"); mk("many");
+    file("file.txt"); file("empty/only-a-file");
+    sys_symlink("projects", p("loop"));
+    var i = 0;
+    var nm = alloc(16);
+    while (i < 200) { crab_strcpy_n(nm, "many/", 16); crab_u2s(nm + 5, i); mk(nm); i = i + 1; }
+
+    t_merge();
+    t_read();
+    t_parts();
+    t_mouse();
+    t_volumes();
+    t_keys();
+    t_follow();
+    t_stale();
+    t_cost();
+    wipe(f_root);
+    return assert_summary();
+}
+
+fn _entry(): i64 { var r = main(); syscall(SYS_EXIT, r); return 0; }
+_entry();

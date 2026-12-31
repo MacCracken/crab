@@ -135,14 +135,14 @@ jobs:
         # green while the other eight rotted. Enumerate, one invocation each.
         run: |
           set -e
-          for f in src/*.cyr tests/crab.tcyr tests/hardening.tcyr tests/window.tcyr tests/accent.tcyr tests/crab.fcyr tests/crab.bcyr; do
+          for f in src/*.cyr tests/crab.tcyr tests/folders.tcyr tests/hardening.tcyr tests/window.tcyr tests/accent.tcyr tests/crab.fcyr tests/crab.bcyr; do
             cyrius fmt --check "$f"
           done
 
       - name: Coverage floor
         # ⚠ REFERENCE coverage — a floor, not a correctness proof, and the tool says so itself.
         # The v1.0 criterion is 80%. The floor was set two points under the measurement; at 0.12.0 it
-        # measures 83% (389/466; 387/466 with the window on cylander; `render_test` in the corpus via `[coverage] programs`), so the ninth new
+        # measured 83% (389/466; 417/503 since the tree of folders; `render_test` in the corpus via `[coverage] programs`), so the sixth new
         # function that no test names turns this step red. It was 85 against 87% until cyrius 6.6.8 made
         # the tool honest — it now reads `public fn` and whole files, and crab's ui.cyr + app.cyr had
         # hidden 49 fns past its old 256 KiB buffer — so the same tree read 82%.

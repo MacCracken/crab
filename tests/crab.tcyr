@@ -2864,7 +2864,6 @@ fn main() {
     t_drop_096();
     t_h1_097();
     t_dup_0100();
-    t_sidebar_fold_0101();
     t_utf8_0103();
     t_thumbnails();
     t_thumb_memory();
@@ -3385,43 +3384,6 @@ fn t_utf8_0103(): i64 {
     # ⚠ AND EVERYTHING GOES BACK. The face is module state.
     crab_set_frame_font(0);
     assert_eq(crab_char_w(), CRAB_COL_CHARW, "the bitmap advance is restored");
-    return 0;
-}
-
-fn t_sidebar_fold_0101(): i64 {
-    test_group("crab — 0.10.1: the sidebar overflows at the shipped size, and follows its cursor");
-
-    # ⛔⛆ THE ARITHMETIC THAT MAKES THIS A LIVE DEFECT, not a gap left for a feature.
-    # `crab_places_build` adds each well-known directory that EXISTS, so an ordinary desktop builds
-    # SEVEN — Home, Desktop, Documents, Downloads, Pictures, Music, Root — plus the two section
-    # headers plus its volumes. The shipped window is 380x220; the pane band is 174 px after the menu
-    # bar and status line, and `CRAB_SB_ROW_H` is 22, so SEVEN rows fit.
-    assert_eq(crab_sb_rows(7, 2), 11, "⛔ an ordinary desktop needs ELEVEN sidebar rows");
-    assert_eq(174 / CRAB_SB_ROW_H, 7, "...and only SEVEN fit in the shipped 380x220 pane band");
-    assert(crab_sb_rows(7, 2) > (174 / CRAB_SB_ROW_H),
-      "⛔⛆ SO FOUR ROWS ARE BELOW THE FOLD — and until 0.10.1 nothing scrolled the sidebar");
-    # ⛔ AND THE CURSOR WALKS THERE ANYWAY. `crab_sb_step` is bounded by `crab_sb_rows`, not by what
-    # is visible — so the operator arrows onto a volume they cannot see highlighted and presses
-    # Enter, and the pane goes somewhere they never saw selected.
-    var last = crab_sb_rows(7, 2) - 1;
-    assert_eq(crab_sb_row_kind(last, 7, 2), CRAB_SB_VOLUME, "the last row is a selectable VOLUME");
-    assert_eq(crab_sb_step(6, 1, 7, 2), 7, "⛔ the cursor steps from the last VISIBLE row to row 7…");
-    assert_eq(crab_sb_step(9, 1, 7, 2), 10, "…and keeps going, four rows past the fold");
-    assert_eq(crab_sb_step(last, 1, 7, 2), last, "⚠ it does stop at the end — the walk is bounded");
-
-    # ⚠ The headless case, which is what this box builds and why the defect is easy to miss: three
-    # places and two volumes fits exactly, so a developer never sees it.
-    assert_eq(crab_sb_rows(3, 2), 7, "⚠ three places and two volumes fits EXACTLY — hence invisible here");
-    assert(crab_sb_rows(3, 2) <= (174 / CRAB_SB_ROW_H), "...which is why this needed arithmetic, not a look");
-
-    # ⛔ AND A PATHLESS ROW MUST ANSWER. Every sidebar row today has a path, so the pointer arm's
-    # missing `else` was unreachable — but `crab_sb_path` already answers 0 for a HEADER, and the
-    # keyboard road has said "nothing to go to" since 0.9.2 while the pointer road said nothing.
-    var pl = alloc(4 * CRAB_PLACE_SZ);
-    assert_eq(crab_sb_path(0, pl, 3, 0, 0), 0, "⛔ the PLACES header has no path");
-    assert_eq(crab_sb_path(4, pl, 3, 0, 2), 0, "⛔ ...and neither does the VOLUMES header");
-    assert_eq(crab_sb_row_kind(0, 3, 2), CRAB_SB_NONE, "...both are NONE rows");
-    assert_eq(crab_sb_row_kind(4, 3, 2), CRAB_SB_NONE, "...at either end of the model");
     return 0;
 }
 
@@ -5543,61 +5505,6 @@ fn t_gallery(): i64 {
     assert_eq(crab_tc_pixels(CRAB_TC_N), 0, "...nor one past the end");
     assert_eq(crab_tc_state(0 - 1), CRAB_TH_NONE, "an invalid slot has no state");
 
-    # --- 0.8.3: THE SIDEBAR'S ROW NAVIGATION, so a keyboard can reach a place ----------------------
-    # ⛔⛆ The PLACES sidebar shipped with NO keyboard route at all: `crab_sidebar_hit` was reachable
-    # only from the POINTER arm, and nothing in the key dispatch mentioned the sidebar except the `b`
-    # toggle. In an application whose own source says it is "keyboard-first by construction: a menu
-    # only a mouse can reach is invisible to an operator who never touches one" — and on agnos, where
-    # the compositor may spawn crab WITH NO POINTER AT ALL, making the sidebar purely decorative.
-    # ⚠ Layout: row 0 "PLACES" (inert) · rows 1..P places · row P+1 "VOLUMES" (inert, only when V>0)
-    # · rows P+2..P+1+V volumes.
-    assert_eq(crab_sb_rows(3, 2), 7, "3 places + 2 volumes is 7 rows, both headers counted");
-    assert_eq(crab_sb_rows(3, 0), 4, "no volumes means NO VOLUMES header — absent, not empty");
-    assert_eq(crab_sb_rows(0, 0), 1, "an empty model is still the PLACES header");
-
-    assert_eq(crab_sb_first_row(3, 2), 1, "the first selectable row is the first place");
-    assert_eq(crab_sb_first_row(0, 2), 2, "⛔ with NO places it is the first VOLUME, past both headers");
-    assert_eq(crab_sb_first_row(0, 0), 0 - 1, "a sidebar with nothing selectable has no first row");
-
-    # ⛔ THE STEP MUST BE TOTAL OVER HEADER ROWS AND OVER -1, or a cursor can be stranded on a row
-    # `dh_list_select` refuses to paint — the app believing in a highlight the toolkit declined.
-    assert_eq(crab_sb_step(0 - 1, 1, 3, 2), 1, "stepping from NO cursor lands on the first selectable row");
-    assert_eq(crab_sb_step(0, 1, 3, 2), 1, "...and from the inert PLACES header too");
-    assert_eq(crab_sb_step(4, 1, 3, 2), 1, "...and from the inert VOLUMES header");
-    assert_eq(crab_sb_step(99, 1, 3, 2), 1, "...and from a row past the end");
-    assert_eq(crab_sb_step(5, 0 - 1, 3, 2), 3,
-      "⛔ stepping UP off the first volume SKIPS the VOLUMES header and lands on the last place");
-    assert_eq(crab_sb_step(3, 1, 3, 2), 5,
-      "⛔ ...and down off the last place skips it the other way");
-    # ⛔ CLAMPED, NOT WRAPPED — a sidebar is a short list travelled along, and wrapping from the last
-    # volume back to the first place reads as the cursor jumping rather than stopping.
-    assert_eq(crab_sb_step(1, 0 - 1, 3, 2), 1, "up from the FIRST place stays put — clamped, not wrapped");
-    assert_eq(crab_sb_step(6, 1, 3, 2), 6, "...and down from the last volume stays put");
-    assert_eq(crab_sb_step(1, 1, 1, 0), 1, "a lone place has nowhere to go in either direction");
-    assert_eq(crab_sb_step(0, 1, 0, 0), 0 - 1, "an empty sidebar has no cursor at all");
-
-    # ⚠ The inverse of the row map, asserted as an actual round-trip in BOTH sections.
-    assert_eq(crab_sb_row_of(CRAB_SB_PLACE, 0, 3, 2), 1, "place 0 is row 1");
-    assert_eq(crab_sb_row_of(CRAB_SB_VOLUME, 0, 3, 2), 5, "volume 0 is row 5, past both headers");
-    var sbi2 = 0;
-    while (sbi2 < 3) {
-        assert_eq(crab_sb_row_index(crab_sb_row_of(CRAB_SB_PLACE, sbi2, 3, 2), 3, 2), sbi2,
-          "a place round-trips row -> index -> row");
-        sbi2 = sbi2 + 1;
-    }
-    sbi2 = 0;
-    while (sbi2 < 2) {
-        assert_eq(crab_sb_row_index(crab_sb_row_of(CRAB_SB_VOLUME, sbi2, 3, 2), 3, 2), sbi2,
-          "a volume round-trips too");
-        assert_eq(crab_sb_row_kind(crab_sb_row_of(CRAB_SB_VOLUME, sbi2, 3, 2), 3, 2), CRAB_SB_VOLUME,
-          "...into the section it came from");
-        sbi2 = sbi2 + 1;
-    }
-    assert_eq(crab_sb_row_of(CRAB_SB_PLACE, 3, 3, 2), 0 - 1, "one past the places is no row");
-    assert_eq(crab_sb_row_of(CRAB_SB_VOLUME, 0, 3, 0), 0 - 1, "a volume when there are none is no row");
-    assert_eq(crab_sb_row_of(CRAB_SB_NONE, 0, 3, 2), 0 - 1, "a header is not an item and has no row");
-    assert_eq(crab_sb_row_of(CRAB_SB_PLACE, 0 - 1, 3, 2), 0 - 1, "a negative index is no row");
-
     # --- 0.8.3: THE MENU BAR'S FIT RULE — the last M5/M6 surface without one -----------------------
     # ⛔⛆ Its intrinsic width is fixed and crab accepts any window width, so a narrow window CLIPPED
     # IT SILENTLY: the operator saw "File Edit Go" and no View, with nothing saying a menu was
@@ -5646,6 +5553,14 @@ fn t_gallery(): i64 {
     assert_eq(crab_sb_key(0x0E, 0), CRAB_SBK_UP, "...and so does k");
     assert_eq(crab_sb_key(0x51, 0), CRAB_SBK_DOWN, "Down moves it the other way");
     assert_eq(crab_sb_key(0x0D, 0), CRAB_SBK_DOWN, "...and j");
+    assert_eq(crab_sb_key(0x4F, 0), CRAB_SBK_INTO, "Right opens a folder");
+    assert_eq(crab_sb_key(0x0F, 0), CRAB_SBK_INTO, "...and l, which is a pane switch only in the panes");
+    assert_eq(crab_sb_key(0x50, 0), CRAB_SBK_CLOSE, "Left closes it");
+    assert_eq(crab_sb_key(0x0B, 0), CRAB_SBK_CLOSE, "...and h");
+    assert_eq(crab_sb_key(0x4B, 0), CRAB_SBK_PGUP, "Page Up");
+    assert_eq(crab_sb_key(0x4E, 0), CRAB_SBK_PGDN, "Page Down");
+    assert_eq(crab_sb_key(0x4A, 0), CRAB_SBK_HOME, "Home");
+    assert_eq(crab_sb_key(0x4D, 0), CRAB_SBK_END, "End");
     assert_eq(crab_sb_key(0x28, 0), CRAB_SBK_OPEN, "Enter sends the active pane to the row");
     assert_eq(crab_sb_key(0x2B, 0), CRAB_SBK_LEAVE, "Tab hands focus back to the panes");
     assert_eq(crab_sb_key(0x29, 0), CRAB_SBK_LEAVE, "...and so does Esc");
@@ -5681,27 +5596,15 @@ fn t_gallery(): i64 {
     assert_eq(crab_sb_key(0x05, 0), CRAB_SBK_NONE, "b still closes the sidebar");
 
     # --- focus is a WANT, answered against the frame that exists ----------------------------------
-    assert_eq(crab_sb_focus_eff(1, 1, 3, 2), 1, "a wanted focus on a shown, non-empty sidebar is effective");
-    assert_eq(crab_sb_focus_eff(0, 1, 3, 2), 0, "...not wanted, not effective");
-    assert_eq(crab_sb_focus_eff(1, 0, 3, 2), 0, "⛔ a CLOSED sidebar cannot hold focus");
-    assert_eq(crab_sb_focus_eff(1, 1, 0, 0), 0, "⛔ nor one with nothing selectable in it");
+    assert_eq(crab_sb_focus_eff(1, 1, 5), 1, "a wanted focus on a shown, non-empty sidebar is effective");
+    assert_eq(crab_sb_focus_eff(0, 1, 5), 0, "...not wanted, not effective");
+    assert_eq(crab_sb_focus_eff(1, 0, 5), 0, "⛔ a CLOSED sidebar cannot hold focus");
+    assert_eq(crab_sb_focus_eff(1, 1, 0), 0, "⛔ nor one with nothing selectable in it");
     # ⛔ LEAVING IS ALWAYS ALLOWED. A Tab that could not get out would strand the operator in a mode
     # whose own keys are refused.
-    assert_eq(crab_sb_focus_toggle(1, 0, 0, 0), 0, "Tab always leaves, even from a sidebar that vanished");
-    assert_eq(crab_sb_focus_toggle(0, 1, 3, 2), 1, "Tab enters when there is something to enter");
-    assert_eq(crab_sb_focus_toggle(0, 0, 3, 2), 0, "...and refuses when the sidebar is not shown");
-
-    # --- what the sidebar PAINTS, and the state that would lie -----------------------------------
-    # ⛔⛆ `dh_draw_list_selection` paints the row under ACCENT when the list has focus and under the
-    # MUTED line colour when it does not — so the contract is "muted = you are here, accent = your
-    # keys drive this row". A focused sidebar with NO cursor that fell back to the LOCATION would
-    # paint a location under accent, which reads as "Enter acts on this" while Enter would in fact
-    # send the pane to an ancestor.
-    assert_eq(crab_sb_shown_row(1, 3, 5), 3, "focused: the cursor is painted");
-    assert_eq(crab_sb_shown_row(0, 3, 5), 5, "unfocused: where the pane IS, is painted");
-    assert_eq(crab_sb_shown_row(1, 0 - 1, 5), 0 - 1,
-      "⛔ focused with NO cursor paints NOTHING — a location may never wear the accent");
-    assert_eq(crab_sb_shown_row(0, 3, 0 - 1), 0 - 1, "unfocused and nowhere known paints nothing");
+    assert_eq(crab_sb_focus_toggle(1, 0, 0), 0, "Tab always leaves, even from a sidebar that vanished");
+    assert_eq(crab_sb_focus_toggle(0, 1, 5), 1, "Tab enters when there is something to enter");
+    assert_eq(crab_sb_focus_toggle(0, 0, 5), 0, "...and refuses when the sidebar is not shown");
 
     # --- 0.8.2: A GALLERY CELL SAYS WHY THERE IS NO PICTURE ----------------------------------------
     # ⛔⛆ The "differently-named nothings" rule was honoured in the PREVIEW and nowhere else. A gallery
@@ -6360,63 +6263,6 @@ fn t_sb_here(): i64 {
     pn = crab_place_add(pb, pn, "Root", "/", st);
     assert_eq(t_streq(crab_place_path(pb, pn, 1), "/"), 1, "Root stays \"/\"");
 
-    test_group("crab — 0.8.5: the sidebar knows where the active pane IS (containment, deepest wins)");
-    # PLACES: Home /home/macro · Documents /home/macro/Documents · Root /
-    var pl = alloc(CRAB_PLACES_MAX * CRAB_PLACE_SZ);
-    var pi = 0;
-    while (pi < (CRAB_PLACES_MAX * CRAB_PLACE_SZ)) { store8(pl + pi, 0); pi = pi + 1; }
-    crab_strcpy_n(pl + 0 * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, "Home", CRAB_NAME_MAX);
-    crab_strcpy_n(pl + 0 * CRAB_PLACE_SZ + CRAB_PLACE_PATH, "/home/macro", CRAB_PATH_MAX);
-    crab_strcpy_n(pl + 1 * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, "Documents", CRAB_NAME_MAX);
-    crab_strcpy_n(pl + 1 * CRAB_PLACE_SZ + CRAB_PLACE_PATH, "/home/macro/Documents", CRAB_PATH_MAX);
-    crab_strcpy_n(pl + 2 * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, "Root", CRAB_NAME_MAX);
-    crab_strcpy_n(pl + 2 * CRAB_PLACE_SZ + CRAB_PLACE_PATH, "/", CRAB_PATH_MAX);
-    var placen = 3;
-    # VOLUMES: ext2 at / · FAT at /mnt/fat
-    var vb = alloc(CRAB_VOLS_MAX * CRAB_VOL_SZ);
-    var vi = 0;
-    while (vi < (CRAB_VOLS_MAX * CRAB_VOL_SZ)) { store8(vb + vi, 0); vi = vi + 1; }
-    store64(vb + 0 * CRAB_VOL_SZ + CRAB_VOL_BACKEND, 1);
-    store64(vb + 0 * CRAB_VOL_SZ + CRAB_VOL_PLEN, 1);
-    crab_strcpy_n(vb + 0 * CRAB_VOL_SZ + CRAB_VOL_PREFIX, "/", 64);
-    store64(vb + 1 * CRAB_VOL_SZ + CRAB_VOL_BACKEND, 2);
-    store64(vb + 1 * CRAB_VOL_SZ + CRAB_VOL_PLEN, 8);
-    crab_strcpy_n(vb + 1 * CRAB_VOL_SZ + CRAB_VOL_PREFIX, "/mnt/fat", 64);
-    var voln = 2;
-    var r_home = crab_sb_row_of(CRAB_SB_PLACE, 0, placen, voln);
-    var r_docs = crab_sb_row_of(CRAB_SB_PLACE, 1, placen, voln);
-    var r_root = crab_sb_row_of(CRAB_SB_PLACE, 2, placen, voln);
-    var r_vroot = crab_sb_row_of(CRAB_SB_VOLUME, 0, placen, voln);
-    var r_fat = crab_sb_row_of(CRAB_SB_VOLUME, 1, placen, voln);
-    assert(r_home >= 0, "fixture: Home has a row");
-    assert(r_fat > r_root, "fixture: volumes come after places in the row map");
-    # ---- containment, not equality ---------------------------------------------------------------
-    assert_eq(crab_sb_here("/home/macro/Repos/crab", pl, placen, vb, voln), r_home, "deep under Home: HOME lights — the pane is not AT a place, it is UNDER one");
-    assert_eq(crab_sb_here("/home/macro", pl, placen, vb, voln), r_home, "exactly at Home: Home");
-    assert_eq(crab_sb_here("/home/macro/Documents/tax", pl, placen, vb, voln), r_docs, "under Documents: DOCUMENTS, not Home — the deepest containing place wins");
-    assert_eq(crab_sb_here("/home/macro/Documents", pl, placen, vb, voln), r_docs, "exactly at Documents: Documents");
-    assert_eq(crab_sb_here("/home/macroni", pl, placen, vb, voln), r_root, "a SIBLING whose name merely starts the same is not inside Home — Root");
-    assert_eq(crab_sb_here("/etc", pl, placen, vb, voln), r_root, "somewhere under nothing but /: Root");
-    # ---- volumes are places too, and a prefix contains its subtree -------------------------------
-    assert_eq(crab_sb_here("/mnt/fat/photos", pl, placen, vb, voln), r_fat, "under a mount: the VOLUME lights, deeper than Root");
-    assert_eq(crab_sb_here("/mnt/fat", pl, placen, vb, voln), r_fat, "at the mount point itself: the volume");
-    assert_eq(crab_sb_here("/mnt/fatter", pl, placen, vb, voln), r_root, "/mnt/fatter is not under /mnt/fat");
-    # ---- the tie: Root the place and / the volume both contain everything at length 1 -------------
-    assert_eq(crab_sb_here("/", pl, placen, vb, voln), r_root, "at /: the PLACE lights, not the volume — ties go to the lowest row");
-    assert_neq(r_root, r_vroot, "  ...and those are different rows");
-    # ---- nothing, and bad input -------------------------------------------------------------------
-    assert_eq(crab_sb_here("/etc", pl, 0, vb, 0), 0 - 1, "no places and no volumes: nowhere to be");
-    assert_eq(crab_sb_here(0, pl, placen, vb, voln), 0 - 1, "a null path is nowhere");
-    assert_eq(crab_sb_here("", pl, placen, vb, voln), 0 - 1, "an empty path is nowhere");
-    assert_eq(crab_sb_here("relative/path", pl, placen, vb, voln), 0 - 1, "a relative path is under no absolute place");
-    # ⛔ The row it answers is a SIDEBAR row: it must never be mistaken for a pane index. Every
-    # answer above is >= 1 (row 0 is the PLACES header) or -1.
-    assert(crab_sb_here("/etc", pl, placen, vb, voln) >= 1, "an answer is never row 0 — the inert header");
-    # ---- and what the sidebar PAINTS is still `crab_sb_shown_row`'s decision ---------------------
-    var here = crab_sb_here("/home/macro/Documents/tax", pl, placen, vb, voln);
-    assert_eq(crab_sb_shown_row(0, 0 - 1, here), r_docs, "unfocused: the location is painted (muted = you are here)");
-    assert_eq(crab_sb_shown_row(1, 0 - 1, here), 0 - 1, "focused with no cursor: NOTHING — a location under accent would lie");
-    assert_eq(crab_sb_shown_row(1, r_home, here), r_home, "focused with a cursor: the cursor, wherever the pane is");
     test_group("crab — 0.8.5: a 64-byte volume prefix keeps its terminator when statfs lands");
     # ⛔ The ABI allows prefixlen 1..64 and crab terminates its own copy. A 64-byte prefix's NUL used
     # to sit at offset 80 — the first byte of BSIZE — so the block size overwrote it.
@@ -6869,52 +6715,6 @@ fn t_refresh(): i64 {
     assert_eq(crab_refresh_sel(0 - 1, 0 - 1, 5), 0, "a negative old index is not carried");
     assert_eq(crab_refresh_sel(9, 1, 3), 1, "found outranks the clamp — a found index is where the name IS, not where the old index would clamp");
 
-    test_group("crab — 0.8.7: the sidebar cursor is re-seated by EXACT path after a rebuild, or dropped");
-    var pl = alloc(CRAB_PLACES_MAX * CRAB_PLACE_SZ);
-    var pi = 0;
-    while (pi < (CRAB_PLACES_MAX * CRAB_PLACE_SZ)) { store8(pl + pi, 0); pi = pi + 1; }
-    crab_strcpy_n(pl + 0 * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, "Home", CRAB_NAME_MAX);
-    crab_strcpy_n(pl + 0 * CRAB_PLACE_SZ + CRAB_PLACE_PATH, "/home/macro", CRAB_PATH_MAX);
-    crab_strcpy_n(pl + 1 * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, "Root", CRAB_NAME_MAX);
-    crab_strcpy_n(pl + 1 * CRAB_PLACE_SZ + CRAB_PLACE_PATH, "/", CRAB_PATH_MAX);
-    var vb = alloc(CRAB_VOLS_MAX * CRAB_VOL_SZ);
-    var vi = 0;
-    while (vi < (CRAB_VOLS_MAX * CRAB_VOL_SZ)) { store8(vb + vi, 0); vi = vi + 1; }
-    store64(vb + 0 * CRAB_VOL_SZ + CRAB_VOL_BACKEND, 2);
-    store64(vb + 0 * CRAB_VOL_SZ + CRAB_VOL_PLEN, 8);
-    crab_strcpy_n(vb + 0 * CRAB_VOL_SZ + CRAB_VOL_PREFIX, "/mnt/fat", 64);
-    var r_home = crab_sb_row_of(CRAB_SB_PLACE, 0, 2, 1);
-    var r_root = crab_sb_row_of(CRAB_SB_PLACE, 1, 2, 1);
-    var r_fat = crab_sb_row_of(CRAB_SB_VOLUME, 0, 2, 1);
-    assert_eq(crab_sb_row_for_path("/home/macro", CRAB_SB_PLACE, pl, 2, vb, 1), r_home, "an exact place path finds its row");
-    assert_eq(crab_sb_row_for_path("/mnt/fat", CRAB_SB_VOLUME, pl, 2, vb, 1), r_fat, "an exact volume prefix finds its row");
-    assert_eq(crab_sb_row_for_path("/", CRAB_SB_PLACE, pl, 2, vb, 1), r_root, "Root finds Root");
-    # ⛔ EQUALITY, NOT CONTAINMENT — a cursor that was on a row now gone must NOT land on its ancestor.
-    assert_eq(crab_sb_row_for_path("/home/macro/Documents", CRAB_SB_PLACE, pl, 2, vb, 1), 0 - 1, "a path UNDER Home is not Home's row — the cursor is dropped, never moved up");
-    assert_neq(crab_sb_row_for_path("/home/macro/Documents", CRAB_SB_PLACE, pl, 2, vb, 1), crab_sb_here("/home/macro/Documents", pl, 2, vb, 1),
-      "  ...which is exactly where the you-are-here rule WOULD have put it");
-    assert_eq(crab_sb_row_for_path("/home/mac", CRAB_SB_PLACE, pl, 2, vb, 1), 0 - 1, "a prefix of a place is not the place");
-    assert_eq(crab_sb_row_for_path("", CRAB_SB_PLACE, pl, 2, vb, 1), 0 - 1, "an empty path (no cursor to re-seat) is -1");
-    assert_eq(crab_sb_row_for_path(0, CRAB_SB_PLACE, pl, 2, vb, 1), 0 - 1, "a null path is -1");
-    assert_eq(crab_sb_row_for_path("/home/macro", CRAB_SB_PLACE, pl, 0, vb, 0), 0 - 1, "an emptied model has no row for it");
-    # ⛔ THE SECTION IS PART OF THE IDENTITY (review finding): on agnos `/` is ALWAYS two rows — the Root
-    # PLACE and the ext2 VOLUME the kernel mounts first. A cursor on the volume row must come back to
-    # the volume row, not hop to the place row because it was found first.
-    store64(vb + 1 * CRAB_VOL_SZ + CRAB_VOL_BACKEND, 1);
-    store64(vb + 1 * CRAB_VOL_SZ + CRAB_VOL_PLEN, 1);
-    crab_strcpy_n(vb + 1 * CRAB_VOL_SZ + CRAB_VOL_PREFIX, "/", 64);
-    var r_vroot = crab_sb_row_of(CRAB_SB_VOLUME, 1, 2, 2);
-    assert_neq(r_vroot, crab_sb_row_of(CRAB_SB_PLACE, 1, 2, 2), "fixture: Root the place and / the volume are different rows");
-    assert_eq(crab_sb_row_for_path("/", CRAB_SB_VOLUME, pl, 2, vb, 2), r_vroot, "a cursor on the / VOLUME comes back to the / VOLUME");
-    assert_eq(crab_sb_row_for_path("/", CRAB_SB_PLACE, pl, 2, vb, 2), crab_sb_row_of(CRAB_SB_PLACE, 1, 2, 2), "  ...and one on Root the PLACE to Root the PLACE");
-    assert_eq(crab_sb_row_for_path("/mnt/fat", CRAB_SB_PLACE, pl, 2, vb, 2), 0 - 1, "a volume prefix asked for as a PLACE is not found — the kind is not a hint");
-    assert_eq(crab_sb_row_for_path("/", CRAB_SB_NONE, pl, 2, vb, 2), 0 - 1, "a cursor that was on a header (kind NONE) has nothing to come back to");
-    # A rebuild that DROPPED Home (placen 2 -> 1, Root moves up a row): the cursor follows by path.
-    crab_strcpy_n(pl + 0 * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, "Root", CRAB_NAME_MAX);
-    crab_strcpy_n(pl + 0 * CRAB_PLACE_SZ + CRAB_PLACE_PATH, "/", CRAB_PATH_MAX);
-    assert_eq(crab_sb_row_for_path("/", CRAB_SB_PLACE, pl, 1, vb, 1), crab_sb_row_of(CRAB_SB_PLACE, 0, 1, 1), "after Home vanished, Root's cursor lands on Root's NEW row, not its old number");
-    assert_eq(crab_sb_row_for_path("/home/macro", CRAB_SB_PLACE, pl, 1, vb, 1), 0 - 1, "  ...and a cursor that was on Home is dropped");
-
     test_group("crab — 0.8.7: Refresh is a View item, on `u`, and never a context-menu verb");
     assert(t_streq(crab_menu_label(CRAB_MI_REFRESH), "Refresh"), "the label");
     assert(t_streq(crab_menu_key(CRAB_MI_REFRESH), "u"), "the accelerator the operator reads is u");
@@ -7092,7 +6892,7 @@ fn t_pointer_routes(): i64 {
     # =============================================================================================
     # ⭐⭐ `Go` SAT ON THE BAR AND EMPTY SINCE 0.8.0. All three recorded reasons turned out to be real
     # defects rather than reasons to wait, and each is closed by its own function below.
-    # ⛔ A FLAT LIST, NOT `crab_sb_rows`. The sidebar interleaves two INERT headers so a reader can
+    # ⛔ A FLAT LIST, NOT THE SIDEBAR'S ROWS. The sidebar interleaves two INERT headers so a reader can
     # tell a disk from a directory; a menu of six rows cannot spend two on headings, and a header in
     # a menu is a row the keyboard steps over for no information.
     assert_eq(crab_go_count(3, 2), 5, "three places and two volumes make five destinations");
@@ -7692,32 +7492,6 @@ fn t_volumes(): i64 {
     assert_eq(crab_vol_backend(vb, dn, dn), 0, "one past the end is 0");
     assert_eq(crab_vol_prefix(vb, dn, 0 - 1), 0, "...and so is a negative index");
 
-    # ---- ⛔ THE ROW MAP. Two sections and two inert headers ---------------------------------------
-    # This is the mapping that has shipped wrong twice in this codebase, so it is a function.
-    #   row 0 = "PLACES" · rows 1..P = places · row P+1 = "VOLUMES" · rows P+2.. = volumes
-    assert_eq(crab_sb_row_kind(0, 3, 2), CRAB_SB_NONE, "row 0 is the PLACES header");
-    assert_eq(crab_sb_row_kind(1, 3, 2), CRAB_SB_PLACE, "row 1 is the first place");
-    assert_eq(crab_sb_row_kind(3, 3, 2), CRAB_SB_PLACE, "row 3 is the last place");
-    assert_eq(crab_sb_row_kind(4, 3, 2), CRAB_SB_NONE, "row 4 is the VOLUMES header");
-    assert_eq(crab_sb_row_kind(5, 3, 2), CRAB_SB_VOLUME, "row 5 is the first volume");
-    assert_eq(crab_sb_row_kind(6, 3, 2), CRAB_SB_VOLUME, "row 6 is the last volume");
-    assert_eq(crab_sb_row_kind(7, 3, 2), CRAB_SB_NONE, "row 7 is past the end");
-    # indices within their own section
-    assert_eq(crab_sb_row_index(1, 3, 2), 0, "row 1 -> place 0");
-    assert_eq(crab_sb_row_index(3, 3, 2), 2, "row 3 -> place 2");
-    assert_eq(crab_sb_row_index(5, 3, 2), 0, "row 5 -> VOLUME 0, not place 4");
-    assert_eq(crab_sb_row_index(6, 3, 2), 1, "row 6 -> volume 1");
-    assert_eq(crab_sb_row_index(4, 3, 2), 0 - 1, "a header maps to no index");
-    assert_eq(crab_sb_row_index(0, 3, 2), 0 - 1, "...either of them");
-
-    # ⛔ NO VOLUMES AT ALL — the host case, and the section is ABSENT rather than empty.
-    assert_eq(crab_sb_row_kind(4, 3, 0), CRAB_SB_NONE, "with no volumes there is no VOLUMES header");
-    assert_eq(crab_sb_row_kind(5, 3, 0), CRAB_SB_NONE, "...and nothing after the places");
-    assert_eq(crab_sb_row_index(3, 3, 0), 2, "...while the places still map correctly");
-    # ⚠ And no PLACES either — degenerate, but it must not report a volume as a place.
-    assert_eq(crab_sb_row_kind(1, 0, 2), CRAB_SB_NONE, "row 1 with no places is the VOLUMES header");
-    assert_eq(crab_sb_row_kind(2, 0, 2), CRAB_SB_VOLUME, "...and row 2 is the first volume");
-    assert_eq(crab_sb_row_index(2, 0, 2), 0, "...at volume index 0");
     return 0;
 }
 
@@ -7755,10 +7529,24 @@ fn t_sidebar(): i64 {
     assert_eq(crab_sidebar_fit(120, 1), 0, "a narrow one refuses");
     # ⛔ IT MUST NOT COST A PANE ITS SIZE COLUMN. The rule is `crab_cols_for_width >= 2` on what is
     # left, which is the same bar the preview clears — so neither needs to know the other's number.
-    var sbrest = 380 - CRAB_SB_W - CRAB_PANE_GAP;
-    if (crab_cols_for_width(sbrest) < 2) {
-        assert_eq(crab_sidebar_fit(380, 1), 0, "at 380 the sidebar would cost a column, so it refuses");
+    var sbws = 0;
+    var sbw = 60;
+    while (sbw < 1400) {
+        if (crab_sidebar_fit(sbw, 1) == 1) {
+            var sbrest = sbw - crab_sb_w(sbw);
+            var sbpane = sbrest - CRAB_PANE_GAP;
+            if (crab_two_panes_fit(sbrest) == 1) { sbpane = sbpane / 2; }
+            if (crab_cols_for_width(sbpane) < 2) { sbws = sbws + 1; }
+            if (crab_two_panes_fit(sbw - CRAB_SB_W) != crab_two_panes_fit(sbrest)) { sbws = sbws + 1; }
+            if (crab_sb_w(sbw) < CRAB_SB_W) { sbws = sbws + 1; }
+            if (crab_sb_w(sbw) > CRAB_SB_CHARS * crab_char_w()) { sbws = sbws + 1; }
+        }
+        sbw = sbw + 1;
     }
+    assert_eq(sbws, 0, "at every width it leaves a pane NAME and SIZE, and never takes a pane away");
+    assert_eq(crab_sb_w(1280), 216, "as wide as the canvas draws it, in the canvas's window");
+    assert_eq(crab_sb_w(380), 152, "two fifths of the window crab opens at");
+    assert_eq(crab_sb_w(240), CRAB_SB_W, "the least, where that is all there is");
 
     var rs = crab_rs();
     var db = alloc(8 * CRAB_REC_SZ);
@@ -7784,41 +7572,30 @@ fn t_sidebar(): i64 {
     crab_rs_reset(rs);
     crab_rs_pane(rs, 0, db, 2, "/bin", dz, dm, CRAB_PANE_OK, 0, 0, dsl);
     crab_rs_pane(rs, 1, drb, 1, "/etc", dz, dm, CRAB_PANE_OK, 0, 0, dsr);
-    crab_rs_sidebar(rs, 1, pl, pn, 0, 0, 0 - 1, 0);
+    var ft = crab_ft_new(&crab_ft_on);
+    assert_eq(crab_ft_merge(ft, 0 - 1, pl, pn), pn, "every place is a folder of the tree");
+    crab_rs_sidebar(rs, 1, pl, pn, 0, 0, ft, 0);
     crab_render(dsurf, 0, rs);
     var sb = crab_sidebar_widget();
     assert(sb != 0, "the sidebar was built");
-    # ⛔ ROW 0 IS THE INERT SECTION HEADER, so the list holds one MORE row than there are places.
-    # That off-by-one is exactly what made the context menu highlight the wrong verb.
-    assert_eq(dh_list_count(sb), pn + 1, "...with a PLACES header plus one row per place");
-    assert_eq(dh_widget_inert(dh_list_row_at(sb, 0)), 1, "...and row 0 is INERT, so it cannot be selected");
-    assert_eq(dh_widget_inert(dh_list_row_at(sb, 1)), 0, "...while the first real place is not");
-    # ⭐ 0.8.5: with no cursor and no focus the sidebar paints WHERE THE ACTIVE PANE IS — the
-    # deepest place containing `/etc`, which among the real places is Root — under the muted
-    # colour, because the list has no focus. (0.8.3 painted nothing here; the locator had not
-    # landed. It still paints nothing when FOCUSED with no cursor — asserted in `t_sb_here`.)
-    var here_etc = crab_sb_here("/etc", pl, pn, 0, 0);
-    assert(here_etc >= 1, "/etc is under some real place (Root at least) — never the inert header");
-    assert_eq(dh_list_selected(sb), here_etc, "an unfocused sidebar paints the row the active pane is IN");
-
+    var tw = crab_tree_widget();
+    assert(tw != 0, "...with the tree in it");
+    assert_eq(crab_volumes_widget(), 0, "...and no volumes: there are none, so the section is ABSENT rather than empty");
+    assert_eq(dh_tree_content_h(tw), pn * CRAB_SB_ROW_H, "one row for each place: they are closed until somebody opens them");
+    assert_eq(dh_widget_w(sb), crab_sb_w(900), "...as wide as the rule says");
 
     # ---- ⛔ ITS OWN HIT FUNCTION, RETURNING A PLACE INDEX — NEVER A PANE INDEX ------------------
     # This is the load-bearing one. `crab_hit`'s answer is trusted by the write layer; a place must
     # never be able to masquerade as a pane.
-    var r1 = dh_list_row_at(sb, 1);
-    var pxx = dh_widget_x(r1) + 4;
-    var pyy = dh_widget_y(r1) + 4;
-    assert_eq(crab_sidebar_hit(pxx, pyy), 1, "a click on the first place reports LIST ROW 1");
-    assert_eq(crab_sb_row_index(crab_sidebar_hit(pxx, pyy), pn, 0), 0, "...which the row map turns into PLACE 0");
-    var r2 = dh_list_row_at(sb, 2);
-    if (pn >= 2) {
-        assert_eq(crab_sb_row_index(crab_sidebar_hit(dh_widget_x(r2) + 4, dh_widget_y(r2) + 4), pn, 0), 1, "...and the second is place 1");
-
-    }
-    # ⛔ THE INERT HEADER IS A REFUSAL, not place -1 by arithmetic.
-    var r0 = dh_list_row_at(sb, 0);
-    assert_eq(crab_sidebar_hit(dh_widget_x(r0) + 4, dh_widget_y(r0) + 4), 0 - 1,
-      "a click on the PLACES header is refused, not treated as a place");
+    var pxx = dh_widget_x(tw) + 40;
+    var pyy = dh_widget_y(tw) + 4;
+    var hid: i64[1];
+    assert_eq(crab_sidebar_hit(pxx, pyy), 0, "a click on the first place is on the tree");
+    assert_eq(dh_tree_at(tw, pxx, pyy, &hid), DH_TREE_NAME, "...on a name");
+    assert_eq(hid[0], crab_ft_id(ft, 0), "...of the first place");
+    # ⛔ THE HEADING IS A REFUSAL.
+    assert_eq(crab_sidebar_hit(dh_widget_x(sb) + 4, dh_widget_y(sb) + 4), 0 - 1,
+      "a click on the PLACES heading is refused, not treated as a place");
     # ⛔ AND A CLICK IN A PANE IS NOT A PLACE. The two surfaces are disjoint and must stay so.
     var lp = crab_pane_widget(0);
     assert_eq(crab_sidebar_hit(dh_widget_x(lp) + 20, dh_widget_y(lp) + 40), 0 - 1,
@@ -7836,7 +7613,7 @@ fn t_sidebar(): i64 {
         crab_rs_reset(rs);
         crab_rs_pane(rs, 0, db, 2, "/bin", dz, dm, CRAB_PANE_OK, 0, 0, dsl);
         crab_rs_pane(rs, 1, drb, 1, "/etc", dz, dm, CRAB_PANE_OK, 0, 0, dsr);
-        crab_rs_sidebar(rs, 1, pl, pn, 0, 0, 0 - 1, 0);
+        crab_rs_sidebar(rs, 1, pl, pn, 0, 0, ft, 0);
         crab_render(dsurf, 0, rs);
         sbf = sbf + 1;
     }
@@ -7854,32 +7631,23 @@ fn t_sidebar(): i64 {
 
     # ---- 0.8.3: THE KEYBOARD ROUTE ACTUALLY PAINTS ------------------------------------------------
     # ⛔⛆ The sidebar shipped reachable only by mouse. The focus model is pure and asserted above;
-    # THIS is the half only a render can see — that the row the model chose is the row the toolkit
-    # was told to select, and that focus survives the pane build.
+    # THIS is the half only a render can see — that focus survives the pane build. What the keys and the
+    # mouse do in the tree is `tests/folders.tcyr`.
     crab_rs_reset(rs);
     crab_rs_pane(rs, 0, db, 2, "/bin", dz, dm, CRAB_PANE_OK, 0, 0, dsl);
     crab_rs_pane(rs, 1, drb, 1, "/etc", dz, dm, CRAB_PANE_OK, 0, 0, dsr);
-    crab_rs_sidebar(rs, 1, pl, pn, 0, 0, 2, 1);
+    crab_ft_to(ft, pn - 1);
+    crab_rs_sidebar(rs, 1, pl, pn, 0, 0, ft, 1);
     crab_render(dsurf, 0, rs);
     var sbfw = crab_sidebar_widget();
     assert(sbfw != 0, "the focused sidebar was built");
-    assert_eq(dh_list_selected(sbfw), 2, "the cursor row is the row the toolkit was told to select");
+    assert_eq(crab_ft_cur(ft), pn - 1, "the cursor is where it was put");
     # ⛔⛆ AND FOCUS SURVIVED THE PANE BUILD. The sidebar is built FIRST (it must be, to be the
     # leftmost child) but `crab_pane` calls `dh_focus_set` on the active pane — so a sidebar that
     # claimed focus during its own build would lose it three lines later, every frame, and paint its
     # row under the MUTED line colour instead of `accent`. The operator would drive a list that does
     # not look driven.
-    assert_eq(dh_focus_within(sbfw), 1, "⛔ ...and the sidebar HOLDS focus, after the panes were built");
-
-    # ⛔ FOCUSED WITH NO CURSOR PAINTS NOTHING. A location would be painted under `accent`, reading
-    # as "Enter acts on this row" while Enter would in fact send the pane to an ancestor.
-    crab_rs_reset(rs);
-    crab_rs_pane(rs, 0, db, 2, "/bin", dz, dm, CRAB_PANE_OK, 0, 0, dsl);
-    crab_rs_pane(rs, 1, drb, 1, "/etc", dz, dm, CRAB_PANE_OK, 0, 0, dsr);
-    crab_rs_sidebar(rs, 1, pl, pn, 0, 0, 0 - 1, 1);
-    crab_render(dsurf, 0, rs);
-    assert_eq(dh_list_selected(crab_sidebar_widget()), 0 - 1,
-      "a focused sidebar with no cursor selects nothing");
+    assert_eq(dh_focus_get() == crab_tree_widget(), 1, "⛔ ...and its tree HOLDS focus, after the panes were built");
 
     # ⛔ AND A FOCUS WANT ON A **CLOSED** SIDEBAR BUILDS NOTHING AND CLAIMS NOTHING — the renderer
     # filters the want through `crab_sb_focus_eff`, the same function the key dispatch asks, so the
@@ -7887,7 +7655,7 @@ fn t_sidebar(): i64 {
     crab_rs_reset(rs);
     crab_rs_pane(rs, 0, db, 2, "/bin", dz, dm, CRAB_PANE_OK, 0, 0, dsl);
     crab_rs_pane(rs, 1, drb, 1, "/etc", dz, dm, CRAB_PANE_OK, 0, 0, dsr);
-    crab_rs_sidebar(rs, 0, pl, pn, 0, 0, 2, 1);
+    crab_rs_sidebar(rs, 0, pl, pn, 0, 0, ft, 1);
     crab_render(dsurf, 0, rs);
     assert_eq(crab_sidebar_widget(), 0, "a closed sidebar is not built, focus want or not");
     return 0;

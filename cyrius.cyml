@@ -17,7 +17,8 @@ output = "crab"
 # ⭐ cyrius 6.6.17's P5-A: a RUN program joins `cyrius coverage`'s corpus. `render_test` is crab's
 # RUN program over the laid-out render path (CI runs it), so what it names counts, and its own four
 # harness fns stop counting as uncovered source: 344/417 (82 %) → 347/413 (84 %) when it joined.
-# 389/466 (83 %) at 0.12.0; `cyrius coverage --exec` counts 434/466 (93 %) entered by the two suites.
+# 389/466 (83 %) at 0.12.0; `cyrius coverage --exec` counts 434/466 (93 %) entered by the two suites. 417/503 (82 %) with
+# the tree of folders.
 [coverage]
 programs = ["src/render_test.cyr"]
 
@@ -113,6 +114,7 @@ modules = ["src/font_data.cyr"]
 
 # dhancha — the widget toolkit: LIST, GRID, PROGRESS, MENU, SHEET, the theme bindings, and the
 # per-frame arena crab's render path depends on.
+# ⛔ FLOOR >= 0.16.0, HARD: the TREE (`dh_tree_new`), which the places in the sidebar are.
 # ⛔ FLOOR >= 0.9.18, HARD: `src/main.cyr` references `POINTER_SCROLL`, which 0.9.17 does not define.
 # The host target builds without it and `--agnos` does not — which is why CI builds both.
 # ⛔ 0.9.15 IS A CONTRACT: `dh_frame_begin` rewinds the arena AND clears dhancha's retained widget
@@ -127,7 +129,7 @@ modules = ["src/font_data.cyr"]
 [deps.dhancha]
 git = "https://github.com/MacCracken/dhancha.git"
 # path = "../dhancha"
-tag = "0.15.0"
+tag = "0.16.0"
 modules = ["dist/dhancha.cyr"]
 
 # setu — the wire to aethersafha, which cylander speaks. On agnos it is the channel band (syscall #97 `chan_op`); it

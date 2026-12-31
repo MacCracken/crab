@@ -69,9 +69,34 @@ at the repo root — a design canvas with three directions, each drawn full-scre
   small-window ratification answered one case by deriving a rule; the rest of the canvas is still
   two fixed sizes, and the next view (M5's grid) will ask the same question again.
 
+### What the canvas draws and crab does not
+
+Compared 2026-12-31: the canvas rendered in a browser, beside crab's own frames at 1280×768, 420×560 and 380×220. ⚠ Until then
+this file said "1a shell is in" and named none of this. The order is the canvas's, not a plan; what is planned is in the ladder.
+
+| the canvas | crab |
+|---|---|
+| ✅ **the tree sidebar** (1a), 224 px wide | PLACES is a tree of folders, up to 216 px wide |
+| **a toolbar** (1a, 1c, 2a): back, forward, up; the path as steps to click; a field to find by name; List · Grid · Columns · Gallery as a switcher; a button for the preview | none of it. Up is Backspace, the view is `g`, the preview `p`, and the path is text in the pane's header. There is no going back to where one was, and no finding |
+| **the sidebar of a small window is a drawer** (1a, 420×560): 270 px over a dimmed pane, opened and gone again | it stands beside the pane and takes two fifths of the width |
+| **the status line counts** (1a, 1c): "9 items · 2 selected · 35.4 KB", "ext2 · 41.2 GB free" | it says the name, size and date of the row under the cursor |
+| **the panes are tabs with their paths** (2a): "~/projects/cyrius 9", "~/media/2026 812", + | the letters A and B, and only where one pane is shown |
+| **the preview is half the window** (1c, 2a), with a large picture, owner and volume, and *Copy to B* and *Rename…* under it | a column 153 px wide with a 64×64 picture, NAME, KIND, SIZE, MODIFIED, and for a picture its size, camera and date |
+| **a gallery is one large picture over a strip of small ones** (1c) | a grid of small ones |
+| **a small picture for a folder, and one for each kind of file** (all) | a folder's name ends in `/` |
+| **the driven pane has a line of accent along its top** (1a, 2a) | its whole header is in the accent |
+| **the transfers are a list** (1c), each with a bar | one tray for the one that runs |
+| *Duplicate*, *Move to trash* (2b's File menu) | neither |
+| smart folders, tags, the index, *suggested tags*, *semantically near*, all of 1b | M7 and M8 |
+
+⚠ **Three differences are decisions and not gaps**: one view for both panes (1a draws List beside Grid; `CRAB_RS_VIEW` says why
+not), one parent beside the listing and not a chain of columns (the write layer has a source and a destination), and a bar at
+the edge of a marked row where the canvas tints it (operator, 2026-12-29).
+
 ## v1.0 criteria
 
-- [ ] All three canvas directions absorbed — **1a shell is in** (M1–M4) and **1c density is in**
+- [ ] All three canvas directions absorbed — **most of 1a's shell is in** (M1–M4; its tree sidebar since 2026-12-31, its
+      toolbar not: see [the comparison](#what-the-canvas-draws-and-crab-does-not)) and **1c density is in**
       (M5–M6; ✅ **columns closed at 0.8.8**, the 🦀 button is **0.9.1**); 1b assisted search is M8.
       ⭐ The order the rest of this lands in is [the ladder to 1.0](#the-ladder-to-10--what-ships-next-in-order).
 - [x] Reference coverage ≥ 80 % — **89 %** (2026-09-13; 87 % at 0.7.7). ⚠ It has fallen below the line twice
@@ -81,7 +106,7 @@ at the repo root — a design canvas with three directions, each drawn full-scre
       that drops below the floor fails before anyone has to remember to look. ⚠ The floor was 85
       until 0.10.5: cyrius 6.6.8 made the tool honest (it reads `public fn` and whole files) and the
       unchanged tree read 82 %; with `render_test` in the corpus (`[coverage] programs`) it was
-      84 % (347/413), and it is **83 %** (389/466 at 0.12.0, 388/467 with the window on cylander). The two suites enter
+      84 % (347/413), and it is **83 %** (389/466 at 0.12.0, 388/467 with the window on cylander; 82 %, 417/503, with the tree of folders). The two suites enter
       93 % of the same functions (`--exec`). (Verified the gate can fail: `--min 85` exits 1.)
 - [ ] `docs/benchmarks.md` captured from a real bench harness. ⚠ **Half done**: `tests/crab.bcyr`
       no longer times `bench_noop` — it measures the sort at the cap, at 256 and at the real iron
@@ -245,6 +270,7 @@ Everything else in M1–M6 is done. These are the survivors, each with its reaso
 | ✅ | **0.12.1 · One window library** | *(a repair)* a window larger than the system has a buffer for shows a smaller picture and not the old one; Shift and a held arrow key are let go of when another window takes the keyboard | — | **shipped** ⭐ *the window is cylander's, as in puka, jalwa and thoth* |
 | ✅ | **0.12.2 · The desktop's colours** | *(a repair)* crab is in the desktop's theme; a marked file has a bar at its left and is seen under the cursor; the accent is on what the next key goes to, a question included | — | **shipped** ⭐ *every frame held to it: 708 assertions on the pixels, in four themes* |
 | ✅ | **0.10.3 · Names measured by character** | **see a non-ASCII name cut where it should be** — `Über.txt` fits an eight-cell column unmarked, `—` is one cell, and a cut never strands half a character before the `~` | — | **shipped** ⭐ *one reader (`crab_char_adv` = `dh_text_decode` + the draw's per-arm advance) for both loops; the fixture face grew a mapped `Ü` because an all-`.notdef` face could not tell the scalar from its lead byte* · ⭐ *and the release ships under `CYRIUS_DCE=1` — 878,376 B on the target* |
+| ◐ | **built, not cut · A tree of folders** | **open the folders of a place in the sidebar**, go to one with a click or Enter, and see there where the pane is | ✅ dhancha 0.16.0's TREE | the operator gives it a number |
 | | **0.13.0 · Assisted search** (M8) | ask in words and get ranked results that say **why** they matched | ⭐ **daimon ranks files and says why** — by words, and since 2.5.6 by meaning when it is given a word-vector table; ⛔ no such table ships with agnos · ⛔ and every M7 gate above | the query bar, the MATCH column, WHY IT MATCHED / APPEARS IN, dupes-in-set, and `SAVE AS → Smart folder…` |
 | ✅ | **0.9.6 · A drag cannot outlive its listing** | *(a fix release)* drag without a drop moving a file a prompt was asking about | — | **shipped** ⛔⛔ *two data-loss defects: no modal gate on the drop, and a row index that outlived its listing* |
 | ✅ | **0.9.7 · H1** | *(a fix release)* cancel a merged copy without losing the folder it merged into | — | **shipped** ⛔⛔⛔ *the oldest confirmed data-loss defect; MEASURED on iron both ways (0/3 → 3/3)* |
@@ -392,15 +418,20 @@ last feature release before 1.0.
 > about other repositories go stale without anything failing. ⇒ **Re-derive before believing.** The
 > `verified` column is when the claim was last actually checked against the repo.
 >
-> ⛔⛔ **EIGHT FALSE GATES ARE ON RECORD, AND THEY WERE WRONG IN FOUR DIFFERENT WAYS.** About
-> *existence*: M4's write syscalls (real since agnos 1.41.3), the sidebar's "dhancha TREE" (every
-> piece existed), COLUMNS (never dhancha's at all). About *price*: thumbnails ("no image decoder"
+> ⛔⛔ **SEVEN FALSE GATES ARE ON RECORD, AND THEY WERE WRONG IN FOUR DIFFERENT WAYS.** About
+> *existence*: M4's write syscalls (real since agnos 1.41.3), COLUMNS (never dhancha's at all). About *price*: thumbnails ("no image decoder"
 > when chitra shipped one — and the real obstacle was a cost no gate line mentioned). About *which
 > half was missing*: proportional text (the plumbing existed; advance widths did not), and **M7**
 > (called UNGATED once daimon was declared, then blocked only on daimon's agnos build — the build
 > now exists; the file-index surface never did). About *where*:
 > drag ("gated on nothing" when it was gated, elsewhere). And one was **real but MIS-NAMED**: the
 > menu bar needed a horizontal selectable strip, not a `MENU BAR` kind.
+>
+> ⛔⛔ **AND ONE REAL GATE WAS STRUCK OUT AS FALSE: the sidebar's "dhancha TREE".** It stood on this list from 2026-08-31 to
+> 2026-12-31 because "every piece existed", and every piece of a flat list did. The canvas draws a tree (1a is titled *"tree
+> sidebar"*, with `projects` open and `cyrius` and `agnos` below it), and a file manager without one is wrong (operator,
+> 2026-12-31). What was re-derived was whether crab could build *something*, not whether it was what had been drawn.
+> ⇒ **Hold a gate against the canvas before calling it false.** dhancha 0.16.0 has the TREE, and crab uses it.
 > ⇒ **A price is not a gate, and a table of gates invites reading one as the other.**
 
 | item | milestone | gated on | verified |

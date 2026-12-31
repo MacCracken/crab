@@ -1,0 +1,339 @@
+# src/folders.cyr — the folders in the sidebar: the list a dhancha TREE shows, and where the cursor is in it.
+#
+# The places are its top (Home, Documents, Root), each is closed until it is opened, and a folder's own folders come into
+# the list when they are read. This is the "tree sidebar" of the canvas's 1a.
+#
+# ⛔ NO SYSCALL HERE. `ui.cyr` includes this file and `render_test` includes `ui.cyr` alone, so what is here may only look
+# at memory. `crab_ft_read` in `app.cyr` reads the disk and hands what it found to `crab_ft_merge`.
+#
+# ⚠ THE LIST IS FLAT AND IN TREE ORDER, as dhancha wants it: each folder is followed by what is below it, one deeper.
+# ⛔ A FOLDER IS KNOWN BY ITS ID, NEVER BY ITS INDEX OR ITS PATH. An index moves when a folder above it is read, and one
+# path can be in the list twice: Documents is a place and it is also below Home. An id is never used again.
+
+# One folder of the list.
+enum CrabFolder {
+    CRAB_FN_ID    = 0;
+    CRAB_FN_DEPTH = 8;      # 0 for a place
+    CRAB_FN_READ  = 16;     # 1: the folders in it are in the list, though there may be none
+    CRAB_FN_STALE = 24;     # 1: the disk may have changed since
+    CRAB_FN_NAME  = 32;     # where in this record the name on its row begins
+    CRAB_FN_PATH  = 40;     # CRAB_PATH_MAX bytes
+    CRAB_FN_LABEL = 296;    # CRAB_PLACE_LABEL_MAX bytes: a place's name, which is not the end of its path
+    CRAB_FN_SZ    = 360;
+}
+
+enum CrabFolders {
+    CRAB_FT_LIST  = 0;      # the folders, how many, and room for how many
+    CRAB_FT_N     = 8;
+    CRAB_FT_CAP   = 16;
+    CRAB_FT_SPARE = 24;     # as much room again: a merge writes the new list there
+    CRAB_FT_NEXT  = 32;     # the next id
+    CRAB_FT_TREE  = 40;     # dhancha's record: what is open, what is chosen, how far it is scrolled
+    CRAB_FT_ON    = 48;     # the handler of the widget, which reads a folder when it is opened. 0 for none
+    CRAB_FT_VOL   = 56;     # the volume the cursor is on, or -1: then it is on the chosen folder
+    CRAB_FT_SHOWN = 64;     # the id of the folder that shows where the pane is, or -1
+    CRAB_FT_KEYS  = 72;     # 1: the sidebar had the keys in the last frame
+    CRAB_FT_GEN   = 80;     # counts the changes to the list
+    CRAB_FT_CUT   = 88;     # 1: the last merge had no room for all of it
+    CRAB_FT_HIGH  = 96;     # how high the tree was in the last frame, in px
+    CRAB_FT_AT    = 104;    # CRAB_PATH_MAX bytes: the path that is shown, "" for none
+    CRAB_FT_SZ    = 360;
+    CRAB_FT_FIRST = 64;     # folders there is room for at first
+    CRAB_FT_MAX   = 4096;   # and at most
+}
+
+# @public — an empty list, or 0 when there is no memory. `on` is the handler for the widget. ⚠ Made once: it outlives
+# every frame.
+fn crab_ft_new(on): i64 {
+    var ft = alloc(CRAB_FT_SZ);
+    if (ft == 0) { return 0; }
+    memset(ft, 0, CRAB_FT_SZ);
+    store64(ft + CRAB_FT_ON, on);
+    store64(ft + CRAB_FT_VOL, 0 - 1);
+    store64(ft + CRAB_FT_SHOWN, 0 - 1);
+    if (crab_ft_room(ft, CRAB_FT_FIRST) == 0) { return 0; }
+    store64(ft + CRAB_FT_TREE, dh_tree_state_new(&crab_ft_node, &crab_ft_name, ft, 0));
+    if (load64(ft + CRAB_FT_TREE) == 0) { return 0; }
+    return ft;
+}
+
+# Room for `n` folders, twice. 1, or 0 when there is none; the list is then as it was.
+# ⚠ `alloc` gives nothing back, so the room doubles: what is left behind is never more than what is in use.
+fn crab_ft_room(ft, n): i64 {
+    var cap = load64(ft + CRAB_FT_CAP);
+    if (n > CRAB_FT_MAX) { n = CRAB_FT_MAX; }
+    if (n <= cap) { return 1; }
+    if (n < cap * 2) { n = cap * 2; }
+    var list = alloc(n * CRAB_FN_SZ);
+    if (list == 0) { return 0; }
+    var spare = alloc(n * CRAB_FN_SZ);
+    if (spare == 0) { return 0; }
+    memcpy(list, load64(ft + CRAB_FT_LIST), load64(ft + CRAB_FT_N) * CRAB_FN_SZ);
+    store64(ft + CRAB_FT_LIST, list);
+    store64(ft + CRAB_FT_SPARE, spare);
+    store64(ft + CRAB_FT_CAP, n);
+    return 1;
+}
+
+# ---- one folder -----------------------------------------------------------------------------
+
+# @public — how many there are, folder `i`, its id and its path. 0 for an `i` that is not there.
+fn crab_ft_n(ft): i64 { if (ft == 0) { return 0; } return load64(ft + CRAB_FT_N); }
+fn crab_ft_at(ft, i): i64 {
+    if (i < 0) { return 0; }
+    if (i >= crab_ft_n(ft)) { return 0; }
+    return load64(ft + CRAB_FT_LIST) + i * CRAB_FN_SZ;
+}
+fn crab_ft_id(ft, i): i64 {
+    var f = crab_ft_at(ft, i);
+    if (f == 0) { return 0 - 1; }
+    return load64(f + CRAB_FN_ID);
+}
+fn crab_ft_path(ft, i): i64 {
+    var f = crab_ft_at(ft, i);
+    if (f == 0) { return 0; }
+    return f + CRAB_FN_PATH;
+}
+
+# What dhancha asks for each folder in each frame, and for the name of each one in view.
+# ⚠ BRANCH is only for one that was not read: of the others dhancha sees for itself whether there is anything below.
+fn crab_ft_node(ft, i, out): i64 {
+    var f = crab_ft_at(ft, i);
+    if (f == 0) { return 0; }
+    store64(out + DH_TN_ID, load64(f + CRAB_FN_ID));
+    store64(out + DH_TN_DEPTH, load64(f + CRAB_FN_DEPTH));
+    store64(out + DH_TN_BRANCH, 1 - load64(f + CRAB_FN_READ));
+    return 1;
+}
+fn crab_ft_name(ft, i): i64 {
+    var f = crab_ft_at(ft, i);
+    if (f == 0) { return ""; }
+    return f + load64(f + CRAB_FN_NAME);
+}
+
+# @public — where the folder with this id is in the list, or -1.
+fn crab_ft_find(ft, id): i64 {
+    var i = 0;
+    while (i < crab_ft_n(ft)) {
+        if (crab_ft_id(ft, i) == id) { return i; }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+# @public — the end of what is below folder `i`: the index of the next one that is not.
+fn crab_ft_end(ft, i): i64 {
+    var f = crab_ft_at(ft, i);
+    if (f == 0) { return crab_ft_n(ft); }
+    var depth = load64(f + CRAB_FN_DEPTH);
+    var j = i + 1;
+    while (j < crab_ft_n(ft)) {
+        if (load64(crab_ft_at(ft, j) + CRAB_FN_DEPTH) <= depth) { return j; }
+        j = j + 1;
+    }
+    return j;
+}
+
+# @public — is folder `i` on a row: is everything it is in open? 0 for one that is not there.
+fn crab_ft_open_to(ft, i): i64 {
+    if (crab_ft_at(ft, i) == 0) { return 0; }
+    var depth = load64(crab_ft_at(ft, i) + CRAB_FN_DEPTH);
+    while (depth > 0) {
+        i = i - 1;
+        if (load64(crab_ft_at(ft, i) + CRAB_FN_DEPTH) >= depth) { continue; }
+        depth = depth - 1;
+        if (dh_tree_is_open(load64(ft + CRAB_FT_TREE), crab_ft_id(ft, i)) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# @public — is what the list has of folder `i` what the disk has, as far as crab knows? 1 = there is nothing to read.
+fn crab_ft_fresh(ft, i): i64 {
+    var f = crab_ft_at(ft, i);
+    if (f == 0) { return 1; }
+    if (load64(f + CRAB_FN_READ) == 0) { return 0; }
+    return 1 - load64(f + CRAB_FN_STALE);
+}
+
+# ---- what the disk says ---------------------------------------------------------------------
+
+# Item `k` of `src` as a new folder at `f`, below folder `parent`: a listing record of it, or a place when `parent` is
+# -1. 0 when its path is longer than crab can use.
+fn crab_ft_make(ft, parent, src, k, f): i64 {
+    memset(f, 0, CRAB_FN_SZ);
+    if (parent < 0) {
+        crab_strcpy_n(f + CRAB_FN_LABEL, src + k * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, CRAB_PLACE_LABEL_MAX);
+        store64(f + CRAB_FN_NAME, CRAB_FN_LABEL);
+        return crab_strcpy_n(f + CRAB_FN_PATH, src + k * CRAB_PLACE_SZ + CRAB_PLACE_PATH, CRAB_PATH_MAX) > 0;
+    }
+    var up = crab_ft_at(ft, parent);
+    var name = src + k * CRAB_REC_SZ;
+    var len = crab_join_n(f + CRAB_FN_PATH, CRAB_PATH_MAX, up + CRAB_FN_PATH, name);
+    if (len < 0) { return 0; }
+    store64(f + CRAB_FN_DEPTH, load64(up + CRAB_FN_DEPTH) + 1);
+    store64(f + CRAB_FN_NAME, CRAB_FN_PATH + len - strlen(name));
+    return 1;
+}
+
+# @public — the folders in folder `parent` are the `n` records at `src`, in this order. One that was in the list already
+# keeps its id, and with it whether it is open and all that is below it. One that is not among them goes, with what is
+# below it. `parent` -1 is for the places themselves. -> how many of them are in the list now, or -1 for no memory.
+#
+# ⚠ The new list is written beside the old one, in one pass over both. `src` has to be in the order the old ones came
+# in, as it is when both were sorted: one that moved is taken for a new one, and is closed.
+fn crab_ft_merge(ft, parent, src, n): i64 {
+    if (ft == 0) { return 0 - 1; }
+    if (crab_ft_room(ft, crab_ft_n(ft) + n) == 0) { return 0 - 1; }
+    var old = load64(ft + CRAB_FT_LIST);
+    var new = load64(ft + CRAB_FT_SPARE);
+    var from = parent + 1;                    # the old ones: from here
+    var end = crab_ft_n(ft);                  # up to here
+    if (parent >= 0) { end = crab_ft_end(ft, parent); }
+    var tail = crab_ft_n(ft) - end;
+    var w = from;
+    var got = 0;
+    var changed = 0;
+    memcpy(new, old, from * CRAB_FN_SZ);
+    store64(ft + CRAB_FT_CUT, 0);
+    var k = 0;
+    while (k < n) {
+        var f = new + w * CRAB_FN_SZ;
+        if (w + tail >= load64(ft + CRAB_FT_CAP)) { store64(ft + CRAB_FT_CUT, 1); break; }
+        if (crab_ft_make(ft, parent, src, k, f) == 0) { store64(ft + CRAB_FT_CUT, 1); k = k + 1; continue; }
+        # Was it there before?
+        var at = from;
+        while (at < end) {
+            if (crab_streq_n(old + at * CRAB_FN_SZ + CRAB_FN_PATH, f + CRAB_FN_PATH, CRAB_PATH_MAX) == 1) { break; }
+            at = crab_ft_end(ft, at);
+        }
+        if (at < end) {
+            changed = changed + crab_ft_drop(ft, from, at);
+            from = crab_ft_end(ft, at);
+            if (w + from - at + tail > load64(ft + CRAB_FT_CAP)) {
+                changed = changed + crab_ft_drop(ft, at, from);
+                store64(ft + CRAB_FT_CUT, 1);
+                break;
+            }
+            memcpy(f, old + at * CRAB_FN_SZ, (from - at) * CRAB_FN_SZ);
+            w = w + from - at;
+        } else {
+            store64(f + CRAB_FN_ID, load64(ft + CRAB_FT_NEXT));
+            store64(ft + CRAB_FT_NEXT, load64(ft + CRAB_FT_NEXT) + 1);
+            changed = changed + 1;
+            w = w + 1;
+        }
+        got = got + 1;
+        k = k + 1;
+    }
+    changed = changed + crab_ft_drop(ft, from, end);
+    memcpy(new + w * CRAB_FN_SZ, old + end * CRAB_FN_SZ, tail * CRAB_FN_SZ);
+    store64(ft + CRAB_FT_LIST, new);
+    store64(ft + CRAB_FT_SPARE, old);
+    store64(ft + CRAB_FT_N, w + tail);
+    if (parent >= 0) {
+        var p = crab_ft_at(ft, parent);
+        if (load64(p + CRAB_FN_READ) == 0) { changed = changed + 1; }
+        store64(p + CRAB_FN_READ, 1);
+        store64(p + CRAB_FN_STALE, 0);
+    }
+    if (changed > 0) { store64(ft + CRAB_FT_GEN, load64(ft + CRAB_FT_GEN) + 1); }
+    return got;
+}
+
+# The folders `i` up to `end` are gone. -> how many.
+fn crab_ft_drop(ft, i, end): i64 {
+    var n = 0;
+    while (i < end) {
+        dh_tree_forget(load64(ft + CRAB_FT_TREE), crab_ft_id(ft, i));
+        if (crab_ft_id(ft, i) == load64(ft + CRAB_FT_SHOWN)) { store64(ft + CRAB_FT_SHOWN, 0 - 1); }
+        i = i + 1;
+        n = n + 1;
+    }
+    return n;
+}
+
+# @public — something at `path` or below it may have changed. ⚠ Only noted: a folder is read again when it is next to be
+# seen (`crab_ft_step`, and the handler when it is opened).
+fn crab_ft_touch(ft, path): i64 {
+    var i = 0;
+    while (i < crab_ft_n(ft)) {
+        if (crab_path_within(path, crab_ft_path(ft, i), CRAB_PATH_MAX) == 1) {
+            store64(crab_ft_at(ft, i) + CRAB_FN_STALE, 1);
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+# @public — the first folder that is open, in the open, and no longer as it was read; -1 when all are.
+fn crab_ft_stale(ft): i64 {
+    var i = 0;
+    while (i < crab_ft_n(ft)) {
+        if (dh_tree_is_open(load64(ft + CRAB_FT_TREE), crab_ft_id(ft, i)) == 0) { i = crab_ft_end(ft, i); continue; }
+        if (crab_ft_fresh(ft, i) == 0) { return i; }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+# ---- the cursor -----------------------------------------------------------------------------
+#
+# ⛔ ONE CURSOR FOR THE FOLDERS AND THE VOLUMES. Without the keys it marks where the active pane is; with them it is the
+# row they are on, and what Enter goes to. It is on a volume (CRAB_FT_VOL) or on the folder chosen in the tree, and never
+# on both.
+
+# @public — the folder the cursor is on, or -1.
+fn crab_ft_cur(ft): i64 {
+    if (ft == 0) { return 0 - 1; }
+    var st = load64(ft + CRAB_FT_TREE);
+    if (dh_tree_selected_count(st) == 0) { return 0 - 1; }
+    return crab_ft_find(ft, dh_tree_selected_at(st, 0));
+}
+fn crab_ft_vol(ft): i64 { if (ft == 0) { return 0 - 1; } return load64(ft + CRAB_FT_VOL); }
+
+# @public — put it on folder `i` or on volume `v`; on nothing for -1.
+fn crab_ft_to(ft, i): i64 {
+    store64(ft + CRAB_FT_VOL, 0 - 1);
+    if (crab_ft_at(ft, i) == 0) { return dh_tree_deselect(load64(ft + CRAB_FT_TREE)); }
+    return dh_tree_select(load64(ft + CRAB_FT_TREE), crab_ft_id(ft, i));
+}
+fn crab_ft_to_vol(ft, v): i64 {
+    dh_tree_deselect(load64(ft + CRAB_FT_TREE));
+    return store64(ft + CRAB_FT_VOL, v);
+}
+
+# @public — the place to show `path` under: the index of its folder, or -1 when no place has it.
+# ⛔ The one that was shown last, as long as the pane only went up or down from there. Home and Documents both have
+# ~/Documents, and Enter in a pane must not send the eye to the other end of the list. Otherwise the deepest place, and
+# the first of two as deep.
+fn crab_ft_root(ft, path): i64 {
+    var s = crab_ft_find(ft, load64(ft + CRAB_FT_SHOWN));
+    if (s >= 0) {
+        var was = crab_ft_path(ft, s);
+        if ((crab_path_within(was, path, CRAB_PATH_MAX) == 1) || (crab_path_within(path, was, CRAB_PATH_MAX) == 1)) {
+            while (load64(crab_ft_at(ft, s) + CRAB_FN_DEPTH) > 0) { s = s - 1; }
+            if (crab_path_within(crab_ft_path(ft, s), path, CRAB_PATH_MAX) == 1) { return s; }
+        }
+    }
+    var best = 0 - 1;
+    var len = 0 - 1;
+    var i = 0;
+    while (i < crab_ft_n(ft)) {
+        if (crab_path_within(crab_ft_path(ft, i), path, CRAB_PATH_MAX) == 1) {
+            if (strlen(crab_ft_path(ft, i)) > len) { best = i; len = strlen(crab_ft_path(ft, i)); }
+        }
+        i = crab_ft_end(ft, i);
+    }
+    return best;
+}
+
+# @public — the folder in folder `i` that `path` is or is in, or -1 when the list has none.
+fn crab_ft_toward(ft, i, path): i64 {
+    var end = crab_ft_end(ft, i);
+    var j = i + 1;
+    while (j < end) {
+        if (crab_path_within(crab_ft_path(ft, j), path, CRAB_PATH_MAX) == 1) { return j; }
+        j = crab_ft_end(ft, j);
+    }
+    return 0 - 1;
+}

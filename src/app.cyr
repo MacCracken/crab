@@ -466,7 +466,7 @@ fn crab_positional(n, k): i64 {
 # discoverable only by being told. A file manager whose keys exist nowhere in writing is one an
 # operator has to be taught by a person.
 fn crab_help_text(): i64 {
-    return "crab — the sovereign Cyrius-native file manager for AGNOS\n\nusage: crab [LEFT] [RIGHT]\n  LEFT, RIGHT   absolute paths to open in the two panes (default /bin and /)\n\n  -h, --help    this text\n  -V, --version the version\n      --about   who Bueller is\n\nkeys:\n  arrows/hjkl   move · Enter descend or open · Backspace up\n  Space         mark · c copy · m move · r rename · n new folder · d delete\n  g             cycle list/grid/gallery · s cycle sort · p preview · b sidebar\n  u             refresh both panes · Tab sidebar focus · F10 menu bar\n  Menu key      the context menu; right-click does the same\n\n⚠ Esc cancels a transfer or closes a popup. On the AGNOS desktop the compositor\n  owns Ctrl+Q (quit), Ctrl+Tab (switch windows) and Ctrl+F4-F10 (window ops).\n";
+    return "crab — the sovereign Cyrius-native file manager for AGNOS\n\nusage: crab [LEFT] [RIGHT]\n  LEFT, RIGHT   absolute paths to open in the two panes (default /bin and /)\n\n  -h, --help    this text\n  -V, --version the version\n      --about   who Bueller is\n\nkeys:\n  arrows/hjkl   move · Enter descend or open · Backspace up\n  Space         mark · c copy · m move · r rename · n new folder · d delete\n  g             cycle list/grid/gallery · s cycle sort · p preview · b sidebar\n  u             refresh both panes · Tab sidebar focus · F10 menu bar\n  in the sidebar Right opens a folder · Left closes it · Enter goes there\n  Menu key      the context menu; right-click does the same\n\n⚠ Esc cancels a transfer or closes a popup. On the AGNOS desktop the compositor\n  owns Ctrl+Q (quit), Ctrl+Tab (switch windows) and Ctrl+F4-F10 (window ops).\n";
 }
 
 # @public — compose `crab X.Y.Z` in the line buffer; `crab_line_say` prints it. -> the buffer.
@@ -924,6 +924,19 @@ fn crab_scroll_sel(sel, count, delta): i64 {
     if (n < 0) { n = 0; }
     if (n > count - 1) { n = count - 1; }
     return n;
+}
+
+# @public — the wheel over the tree of the sidebar: `delta` as above, sideways with `across` = 1. 1 = it was over it.
+# ⭐ THE TREE'S VIEW MOVES AND ITS CURSOR STAYS, unlike a pane's: how far it is scrolled is in dhancha's record and nothing
+# pulls it back to the cursor.
+fn crab_sb_wheel(x, y, delta, across): i64 {
+    var id: i64[1];
+    var w = crab_tree_widget();
+    if (dh_tree_at(w, x, y, &id) == DH_TREE_NONE) { return 0; }
+    var by = 0 - delta * CRAB_SCROLL_ROWS * CRAB_SB_ROW_H;
+    if (across == 1) { dh_tree_scroll_by(w, by, 0); }
+    else { dh_tree_scroll_by(w, 0, by); }
+    return 1;
 }
 
 # Is this click the second half of a double-click? -> 1 double, 0 single.
@@ -2672,6 +2685,8 @@ fn crab_relist_keep_thumbs(path, buf, sizes, mtimes, pathscr, statbuf): i64 {
     # passes through this one function, and invalidating at each of those call sites instead would be
     # six chances to forget. See `crab_cols_forget`.
     crab_cols_forget();
+    # And the tree of the sidebar: what it has of this folder, and of all below it, may be old now.
+    crab_ft_touch(crab_folders_rec, path);
     var cnt = crab_readdir_into(path, buf);
     crab_stat_for_listing(path, buf, cnt, sizes, mtimes, pathscr, statbuf, crab_sort_mode);
     crab_sort_entries(buf, sizes, mtimes, cnt, crab_sort_mode);
@@ -5024,4 +5039,185 @@ fn crab_cols_sync(rs, view, active, lpath, rpath, pathscr, statbuf): i64 {
     crab_strcpy_n(crab_cols_cur, path, CRAB_PATH_MAX);
     crab_rs_cols(rs, crab_cols_title, buf, cnt, crab_cols_sel);
     return cnt;
+}
+
+# =================================================================================================
+# 📁 THE FOLDERS OF THE SIDEBAR — `src/folders.cyr` is the list, and here is what reads the disk for it.
+# =================================================================================================
+#
+# ⛔ A FOLDER IS READ IN THREE PLACES AND NEVER WHILE A FRAME IS DRAWN: when it is opened (`crab_ft_on`), on the way down to
+# the folder the pane went to (`crab_ft_follow`), and on the idle tick when it may have changed (`crab_ft_step`).
+# ⚠ ONE LIST FOR THE PROCESS, like the thumbnails: `crab_relist_keep_thumbs` tells it of every listing, and every write
+# of crab's ends in one.
+var crab_folders_rec = 0;
+
+fn crab_folders(): i64 {
+    if (crab_folders_rec == 0) { crab_folders_rec = crab_ft_new(&crab_ft_on); }
+    return crab_folders_rec;
+}
+
+# What a folder is read into: a batch more than is ever kept, so that a whole one always fits behind what is.
+var crab_ft_buf = 0;
+var crab_ft_raw = 0;
+var crab_ft_nums = 0;
+var crab_ft_over = 0;                            # how many folders the last one had that are not kept
+
+# The folders in the folder at `path`, by name, in `crab_ft_buf`. -> how many, or -1 when it cannot be read.
+#
+# ⚠ THROUGH THE WALK'S READER, SO THE SUITE READS REAL FOLDERS TOO: `crab_readdir_into` lists nothing on Linux.
+# ⛔ A LINK TO A FOLDER IS NOT ONE HERE. A tree with links in it has no end: one that points at what it is in could be
+# opened for ever. In a pane it is there, and Enter goes through it.
+fn crab_ft_list(path): i64 {
+    if (crab_ft_buf == 0) {
+        var buf = alloc((CRAB_MAX_ENTRIES + CRAB_READDIR_BATCH) * CRAB_REC_SZ);
+        crab_ft_raw = alloc(CRAB_READDIR_BATCH * CRAB_DIRENT_MIN);
+        crab_ft_nums = alloc(CRAB_MAX_ENTRIES * 8);
+        if ((buf == 0) || (crab_ft_raw == 0) || (crab_ft_nums == 0)) { return 0 - 1; }
+        memset(crab_ft_nums, 0, CRAB_MAX_ENTRIES * 8);
+        crab_ft_buf = buf;
+    }
+    var fd = crab_walk_open(path, crab_cstr_len(path, CRAB_PATH_MAX));
+    if (fd < 0) { return 0 - 1; }
+    var n = 0;
+    var steps = 0;
+    crab_ft_over = 0;
+    while (steps < CRAB_READDIR_STEPS_MAX) {
+        steps = steps + 1;
+        var got = crab_walk_dents(fd, crab_ft_raw, CRAB_READDIR_BATCH * CRAB_DIRENT_MIN);
+        if ((got < 0) && (steps == 1)) { sys_close(fd); return 0 - 1; }
+        if (got <= 0) { break; }
+        var took = crab_walk_take(crab_ft_raw, got, crab_ft_buf + n * CRAB_REC_SZ, CRAB_READDIR_BATCH);
+        if (took < 0) { crab_ft_over = crab_ft_over + 1; }
+        # Only the folders of the batch stay. ⚠ When there is no more room they are still counted: a folder that fills it
+        # to the last row is whole, and saying that some are missing would be wrong.
+        var i = n;
+        var end = n + took;
+        while (i < end) {
+            var rec = crab_ft_buf + i * CRAB_REC_SZ;
+            i = i + 1;
+            if (load8(rec + CRAB_REC_TYPE) != CRAB_KIND_DIR) { continue; }
+            if (n == CRAB_MAX_ENTRIES) { crab_ft_over = crab_ft_over + 1; continue; }
+            if (rec != crab_ft_buf + n * CRAB_REC_SZ) { memcpy(crab_ft_buf + n * CRAB_REC_SZ, rec, CRAB_REC_SZ); }
+            n = n + 1;
+        }
+    }
+    sys_close(fd);
+    # ⚠ The sizes and times that are sorted along are all 0, so one row of them does for both.
+    crab_sort_entries(crab_ft_buf, crab_ft_nums, crab_ft_nums, n, CRAB_SORT_NAME);
+    return n;
+}
+
+# @public — read folder `i`. -> how many folders are in it, or -1 when it cannot be read; the list is then as it was.
+fn crab_ft_read(ft, i): i64 {
+    var n = crab_ft_list(crab_ft_path(ft, i));
+    if (n < 0) { return 0 - 1; }
+    n = crab_ft_merge(ft, i, crab_ft_buf, n);
+    if (crab_ft_over > 0) { store64(ft + CRAB_FT_CUT, 1); }
+    return n;
+}
+
+# What the status line says of a folder that was opened. A buffer of its own: `crab_set_notice` keeps the pointer.
+var crab_ft_note = 0;
+
+fn crab_ft_say(what, ft, i): i64 {
+    if (crab_ft_note == 0) { crab_ft_note = alloc(CRAB_NAME_MAX * 2); }
+    if (crab_ft_note == 0) { return 0; }
+    crab_strcpy_n(crab_ft_note, what, CRAB_NAME_MAX);
+    crab_strcpy_n(crab_ft_note + strlen(what), crab_name_quoted(crab_ft_name(ft, i)), CRAB_NAME_MAX);
+    return crab_set_notice(crab_ft_note);
+}
+
+# The handler of the tree: a folder that is opened is read, unless it was and nothing touched it since.
+# ⛔ ONE THAT CANNOT BE READ CLOSES AGAIN AND KEEPS ITS ARROW, and one with no folders in it loses its own. Both look like a
+# click that did nothing, so the status line says which it was.
+fn crab_ft_on(w, ev): i64 {
+    if (dh_event_kind(ev) != DH_EV_TOGGLE) { return 0; }
+    crab_clear_notice();
+    if (dh_event_b(ev) == 0) { return 0; }
+    var ft = dh_widget_userdata(w);
+    var i = crab_ft_find(ft, dh_event_a(ev));
+    if (i < 0) { return 0; }
+    if (crab_ft_fresh(ft, i) == 1) { return 0; }
+    var n = crab_ft_read(ft, i);
+    if (n < 0) {
+        dh_tree_open(load64(ft + CRAB_FT_TREE), dh_event_a(ev), 0);
+        crab_ft_say("cannot read ", ft, i);
+    } elif (load64(ft + CRAB_FT_CUT) == 1) {
+        crab_ft_say("not all folders are shown in ", ft, i);
+    } elif (n == 0) {
+        crab_ft_say("no folders in ", ft, i);
+    }
+    crab_line_reset();
+    crab_line_s("crab: tree ");
+    crab_line_s(crab_ft_path(ft, i));
+    if (n < 0) { crab_line_s(" unreadable"); }
+    else { crab_line_s(" "); crab_line_u(n); crab_line_s(" folders"); }
+    crab_line_say();
+    return 1;
+}
+
+# @public — the active pane is at `path`: show that folder. `focused`: the keys go to the sidebar. Asked before every frame
+# that has a sidebar, and answers 0 at once when nothing moved.
+#
+# ⛔ THE FOLDERS ON THE WAY ARE READ AND OPENED, which is what makes a place under Home findable at all. When one of them
+# does not have the next (a link, a mount that is not listed), the cursor stays on the last one that is there.
+# ⚠ A FOLDER THE SIDEBAR ITSELF SENT THE PANE TO HAS THE CURSOR ALREADY, and nothing moves under the pointer.
+# ⚠ When the keys leave the sidebar the cursor goes back to where the pane is: without them it only marks that.
+fn crab_ft_follow(ft, path, focused, vols, voln): i64 {
+    if (ft == 0) { return 0; }
+    if ((focused == 0) && (load64(ft + CRAB_FT_KEYS) == 1)) { store8(ft + CRAB_FT_AT, 0); }
+    store64(ft + CRAB_FT_KEYS, focused);
+    if (crab_streq_n(ft + CRAB_FT_AT, path, CRAB_PATH_MAX) == 1) { return 0; }
+    crab_strcpy_n(ft + CRAB_FT_AT, path, CRAB_PATH_MAX);
+    var on = crab_sb_path(ft, vols, voln);
+    if (on != 0) {
+        if (crab_streq_n(on, path, CRAB_PATH_MAX) == 1) {
+            if (crab_ft_vol(ft) < 0) { store64(ft + CRAB_FT_SHOWN, crab_ft_id(ft, crab_ft_cur(ft))); }
+            return 0;
+        }
+    }
+    var i = crab_ft_root(ft, path);
+    var len = 0 - 1;
+    while (i >= 0) {
+        len = strlen(crab_ft_path(ft, i));
+        if (crab_streq_n(crab_ft_path(ft, i), path, CRAB_PATH_MAX) == 1) { break; }
+        if (crab_ft_fresh(ft, i) == 0) { crab_ft_read(ft, i); }
+        var next = crab_ft_toward(ft, i, path);
+        if (next < 0) { break; }
+        i = next;
+    }
+    var v = crab_vol_of(path, len, vols, voln);
+    if (v >= 0) { crab_ft_to_vol(ft, v); return 1; }
+    crab_ft_to(ft, i);
+    if (i < 0) { return 1; }
+    store64(ft + CRAB_FT_SHOWN, crab_ft_id(ft, i));
+    dh_tree_reveal(load64(ft + CRAB_FT_TREE));
+    return 1;
+}
+
+# @public — read one folder again that is open and may have changed. 1 = the tree looks different now.
+# ⚠ One per idle tick, as the thumbnails are decoded: a listing of Root touches all of them.
+fn crab_ft_step(ft): i64 {
+    var i = crab_ft_stale(ft);
+    if (i < 0) { return 0; }
+    var gen = load64(ft + CRAB_FT_GEN);
+    if (crab_ft_read(ft, i) < 0) {
+        # It is gone, or closed to crab. What it is in will say so when that is read; until then it is not asked again.
+        store64(crab_ft_at(ft, i) + CRAB_FN_STALE, 0);
+        if (load64(crab_ft_at(ft, i) + CRAB_FN_READ) == 0) {
+            dh_tree_open(load64(ft + CRAB_FT_TREE), crab_ft_id(ft, i), 0);
+        }
+    }
+    return load64(ft + CRAB_FT_GEN) != gen;
+}
+
+# @public — the refresh key: the places and the volumes were built again (`places`, `n`; `vols`, `voln`), and the cursor
+# was on the volume at `vpath` ("" for none). Every folder is read again when it is next to be seen.
+fn crab_ft_refresh(ft, places, n, vpath, vols, voln): i64 {
+    crab_ft_merge(ft, 0 - 1, places, n);
+    crab_ft_touch(ft, "/");
+    if (crab_ft_vol(ft) >= 0) { store64(ft + CRAB_FT_VOL, crab_vol_at(vpath, vols, voln)); }
+    # A cursor whose row is gone goes to where the pane is.
+    if (crab_sb_path(ft, vols, voln) == 0) { store8(ft + CRAB_FT_AT, 0); }
+    return 0;
 }

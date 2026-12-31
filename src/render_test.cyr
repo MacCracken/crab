@@ -525,13 +525,8 @@ fn main(): i64 {
     # clean run. Now the number is on stdout and a drop is visible without reading the source.
     # ⚠ This is the same discipline as the mutation rule: an assertion you cannot observe FAILING —
     # or, here, cannot observe RUNNING — is not evidence.
-    # ⭐⭐ THE SIDEBAR FOLLOWS ITS CURSOR (0.10.1) — and this is the ONLY gate that can say so.
-    # ⛔⛆ THE FIX WAS UNASSERTED WHEN IT LANDED: deleting `dh_list_scroll_to_sel(crab_sblst)` left
-    # `cyrius test` at 2503/0 AND render_test at 53/0. The suite proves the ARITHMETIC — eleven rows
-    # needed, seven fit, and `crab_sb_step` walks past the fold — which is the MOTIVE. Only a
-    # laid-out tree can prove the list actually MOVES, and that tree exists only here.
-    # ⇒ Seven places and two volumes is the ordinary desktop: 1 + 7 + 1 + 2 = 11 rows at 22 px = 242,
-    # against a 220 px window. Select the LAST row and the offset must be non-zero.
+    # ⭐⭐ THE SIDEBAR FOLLOWS ITS CURSOR (0.10.1), and it is a tree of folders. ⛔ The model is `src/folders.cyr` and reads
+    # nothing, so it is built here from places alone, as `ui.cyr` alone can.
     # ⚠ A SHORT WINDOW, DELIBERATELY. At the shipped 220 px an 8-row sidebar overflows a 174 px band
     # by 2 px — real, but a 2 px offset is a marginal thing to assert. 140 px leaves a ~94 px band, so
     # four rows fit against eight needed and the offset must be large. The DEFECT is the same one; the
@@ -548,14 +543,50 @@ fn main(): i64 {
     crab_rs_reset(rs);
     crab_rs_pane(rs, 0, tbuf, 1, lp, tz, tm, CRAB_PANE_OK, 0, 0, tsl);
     crab_rs_pane(rs, 1, rbuf, 3, rp, rsizes, rmtimes, CRAB_PANE_OK, 0, 0, tsr);
-    # the LAST row of an 11-row model: 1 header + 7 places + 1 header + 2 volumes -> row 10
-    crab_rs_sidebar(rs, 1, sbpl, 7, 0, 0, crab_sb_rows(7, 0) - 1, 1);
+    var ft = crab_ft_new(0);
+    check(crab_ft_merge(ft, 0 - 1, sbpl, 7), 7);
+    crab_ft_to(ft, 6);
+    dh_tree_reveal(load64(ft + CRAB_FT_TREE));
+    crab_rs_sidebar(rs, 1, sbpl, 7, 0, 0, ft, 1);
     var sbs = crab_render(sbsurf, 0, rs);
     check(sbs != 0, 1);
-    # ⛔ EIGHT ROWS (1 header + 7 places) AT 22 px AGAINST A ~94 px BAND. The selected last row must
-    # have pulled the list down; a zero offset here is exactly the defect this release closed, and
-    # deleting `dh_list_scroll_to_sel(crab_sblst)` from `crab_render` turns this check red.
-    check(dh_widget_scroll_y(crab_sidebar_widget()) > 0, 1);
+    # ⛔ The last of seven places, at 22 px each, in ~72 px. A zero offset is the defect 0.10.1 closed: the cursor below the
+    # fold, and Enter on a row nobody sees.
+    check(dh_tree_scroll_y(load64(ft + CRAB_FT_TREE)) > 0, 1);
+    # The row is there, and it has the accent: the keys are on it.
+    var stw = crab_tree_widget();
+    check(rt_row_has(sbs, dh_widget_y(stw) + dh_widget_h(stw) - 6, dh_widget_x(stw), dh_widget_x(stw) + 60, accent), 1);
+    # Each place has an arrow, though nothing was read: that is how one sees that it opens.
+    check(rt_band_has(sbs, dh_widget_y(stw), dh_widget_y(stw) + 22, dh_widget_x(stw), dh_widget_x(stw) + 16, dh_theme_mute()), 1);
+    # What is below a folder is drawn further in, and pushes the next place down.
+    var kids = alloc(2 * CRAB_REC_SZ);
+    rt_entry(kids, 0, "MM", 1);
+    rt_entry(kids, 1, "NN", 1);
+    var fsurf2 = dh_surface_new(760, 300);
+    check(crab_ft_merge(ft, 0, kids, 2), 2);
+    dh_tree_open(load64(ft + CRAB_FT_TREE), crab_ft_id(ft, 0), 1);
+    crab_ft_to(ft, 0 - 1);
+    crab_rs_sidebar(rs, 1, sbpl, 7, 0, 0, ft, 0);
+    var fts = crab_render(fsurf2, 0, rs);
+    stw = crab_tree_widget();
+    check(dh_tree_content_h(stw), 9 * CRAB_SB_ROW_H);
+    var ty = dh_widget_y(stw) + CRAB_SB_ROW_H;
+    check(rt_band_has(fts, ty, ty + 22, dh_widget_x(stw), dh_widget_x(stw) + 16, dh_theme_mute()), 0);
+    check(rt_band_has(fts, ty, ty + 22, dh_widget_x(stw) + 16, dh_widget_x(stw) + 32, dh_theme_mute()), 1);
+    check(rt_band_has(fts, ty, ty + 22, dh_widget_x(stw) + 32, dh_widget_x(stw) + 60, dh_theme_ink()), 1);
+    # ⛔ AND A FRAME WITH THE TREE COSTS THE GLOBAL HEAP 0 B, scrolled, opened and closed.
+    var heap = alloc_used();
+    var hf = 0;
+    while (hf < 40) {
+        dh_tree_open(load64(ft + CRAB_FT_TREE), crab_ft_id(ft, 0), hf % 2);
+        crab_ft_to(ft, hf % 9);
+        dh_tree_reveal(load64(ft + CRAB_FT_TREE));
+        crab_rs_sidebar(rs, 1, sbpl, 7, 0, 0, ft, hf % 3 == 0);
+        crab_render(sbsurf, 0, rs);
+        dh_tree_scroll_by(crab_tree_widget(), 0, hf % 40 - 20);
+        hf = hf + 1;
+    }
+    check(alloc_used() - heap, 0);
 
     var cbuf = alloc(64);
     var cl = 0;

@@ -181,8 +181,9 @@ no memory to give, the preview says *out of memory* and crab asks again after tw
   decode* instead: an uncompressed BMP over 4 MB does.
 - **Columns shows one parent, not a chain of them.** It is a view of one pane with its parent beside
   it, not a miller view several folders deep.
-- **The sidebar and its volumes ship**: `b` opens PLACES, and **VOLUMES** lists each mounted
-  filesystem over a capacity bar, on agnos `mountlist`#104 and `statfs`#103.
+- **The sidebar is a tree of folders**: `b` opens it, each of PLACES opens in it and so does every folder below, and the one the
+  active pane is in is marked. An arrow opens, a name goes there; `Tab` gives it the keys. ⚠ A link to a folder is not in it.
+  **VOLUMES** lists each mounted filesystem below, over a capacity bar, on agnos `mountlist`#104 and `statfs`#103.
 - **The middle mouse button marks the row under the pointer (0.9.5)** — the same thing `Space` does,
   aimed with the mouse instead of the cursor. It is an *alias* of that key, not a verb of its own.
   ⛔ It is deliberately the safest gesture on the table: X11 numbers buttons 1/2/3 as
@@ -211,7 +212,7 @@ no memory to give, the preview says *out of memory* and crab asks again after tw
   one it did not know. **`crab --version`** (also `-V`, 0.12.0) prints the number the build took from
   `VERSION`.
 - **`Go` on the menu bar needs a window tall enough for its rows** — six fit at 380×220 — and is
-  refused out loud when they do not. The sidebar is the same list at any height.
+  refused out loud when they do not. The sidebar has the same places and volumes at any height.
 - **No column sorting from the headers.** The headers are labels, not buttons — `s` cycles the sort
   mode. Clicking a header does nothing, deliberately: it is not wired, rather than wired and silent.
 - **A pane shows at most 1024 entries**, a compile-time ceiling. Beyond it the listing is truncated —

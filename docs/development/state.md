@@ -27,6 +27,19 @@
 **`VERSION` reads `0.12.2`** and the CHANGELOG header agrees, 2026-12-29. The commit, the tag and the push are the
 operator's: re-run `git describe --tags` and `git log --oneline -3` before restating this.
 
+⭐⭐ **BUILT AND NOT CUT, 2026-12-31 — the places are a tree of folders.** The number is the operator's, and `VERSION` still
+reads 0.12.2. A place opens in the sidebar and shows the folders in it, and so on down; a click on a name, or Enter, sends the
+active pane there, and the folder that pane is in is always the one marked. `src/folders.cyr` is the list, `crab_ft_*` in
+`src/app.cyr` reads the disk for it, dhancha 0.15.0 → **0.16.0** draws it. A folder is read when it is opened, on the way to where
+a pane went, and on the idle tick when a listing or a write of crab's may have changed it; never while a frame is drawn. VOLUMES
+stay below it with their bars. The sidebar is up to 216 px wide, from 90.
+Host **375,096 B**, agnos **634,280 B** under DCE; dhancha 0.16.0 alone is +8,216 of both. **2499 / 0, 193 / 0** (`tests/folders.tcyr`,
+new)**, 708 / 0, 330 / 0 and 162 / 0**, render_test **64**. The 91 that `tests/crab.tcyr` has fewer were about the flat list's row numbers.
+37 faults put in on purpose: 36 make a suite fail, and the last changes nothing one can see (`crab_render` asks for the row again).
+⭐ **On the target** (QEMU, agnos 1.59.1, the DCE binary): opening, closing and going by key and by mouse, the wheel, a held Down,
+on to the volumes and back, and a folder made with `n` that the idle tick then read. No faults.
+What the canvas draws and crab still does not is a table in [`roadmap.md`](roadmap.md#what-the-canvas-draws-and-crab-does-not).
+
 **0.12.2 contents — the desktop's colours, and where the keys go.** crab draws in the theme that the desktop says it shows. A
 marked file has a bar at its left edge (dhancha 0.15.0's marks) and no colour. `crab_keys_to` says once per frame what has the
 keys, and only that has the accent: a pane, the sidebar, the menu bar, a menu, the rename field, a question; none of it while
@@ -920,7 +933,7 @@ dimension parser and the memoised read behind it — plus the tests, which are t
   entry); CI's own `render_test` step builds it, fails on any `undefined function` in the build
   log, and runs it. Since 0.10.5 it is also in `cyrius coverage`'s corpus (`[coverage] programs`).
 
-⭐ `cyrius coverage` reports **388/467 fns referenced (83 %)** with the window on cylander (389/466 at 0.12.0), against a CI floor of 82: room for eight new
+⭐ `cyrius coverage` reports **417/503 fns referenced (82 %)** with the tree of folders (388/467 before it, 389/466 at 0.12.0), against a CI floor of 82: room for five new
 functions that no test names (370/440 at 0.11.2, 347/413 at 0.10.5 – 0.11.1). `cyrius coverage --exec` counts what the two
 suites actually enter: **434/466 (93 %)**. The tool counts `public fn` and whole files since cyrius 6.6.8.
 ⭐ It reported **137/159 fns referenced (86 %)** at 0.7.5, 6/6 files — **the v1.0
@@ -1243,7 +1256,7 @@ on 2026-12-29. Each is that repo's cut for cyrius 6.7.24, the pin.
 Each is **commit-pinned in `cyrius.lock` — eleven**: the ten declared,
 plus sankoch 2.10.2, which chitra brings as its own `[deps.sankoch]`
 (`dist/sankoch-zlib.cyr`). ⛔ crab must not declare a `sankoch` stdlib leaf: its own would win and link
-the full codec set back. ⚠ rekha 1.3.1 still names sadish 0.12.1; dhancha 0.15.0 names 0.12.2, crab's own tag
+the full codec set back. ⚠ rekha 1.3.1 still names sadish 0.12.1; dhancha 0.16.0 names 0.12.2, crab's own tag
 wins, and `cyrius deps` says so in a note.
 ⭐ **GIT FIRST SINCE cyrius 6.7.6 — `path` IS A DEV OVERRIDE, NOT A WINNER.** A default build builds the
 tag and checks its pin; a `path` is read only under `CYRIUS_LOCAL=1` / `--local`. Measured on crab's
@@ -1281,7 +1294,7 @@ tag, clean; re-derive it rather than assuming it, since `path` is what makes it 
 | rupa    | 0.2.3  | dormant  | shared theme tokens + **`on-accent`** and contrast   |
 | rekha   | 1.3.1  | dormant  | **the face** — `crab_face` opens `/fonts/default.ttf` through it; advances size every column. ⭐ the 1.x freeze of 0.9.0's surface (1.0.0); ⚠ 1.1.2 is a full audit (three out-of-bounds reads; faces it now refuses) |
 | kashi   | 1.5.0  | dormant  | CP437 8×16 glyph data for `dh_draw_text` (font=0), the fallback face. ⛔ **>= 1.1.0, hard** (`kashi_cp437_from_unicode`); 1.1.1's byte-sized buffers are −88,576 B |
-| dhancha | 0.15.0 | dormant  | widgets, `dh_list_new_h` (menu bar), `dh_theme_*`, the frame arena; one glyph per CHARACTER; ⭐ 0.10.5's CP437 map is kashi's; ⛔ 0.12.0: a polled event lasts until the next poll, and text draws at `DH_TEXT_EM` |
+| dhancha | 0.16.0 | dormant  | widgets, ⛔ 0.16.0's TREE (the sidebar), `dh_list_new_h` (menu bar), `dh_theme_*`, the frame arena; one glyph per CHARACTER; ⭐ 0.10.5's CP437 map is kashi's; ⛔ 0.12.0: a polled event lasts until the next poll, and text draws at `DH_TEXT_EM` |
 | chitra  | 1.4.2  | dormant  | **thumbnails** — PNG/JPEG/GIF/BMP decode. ⛔ **>= 1.4.0, hard**: `chitra_image_decode_budget_via` decodes in the memory crab hands it, which is what lets crab give it back. ⭐ 1.1.0+ brings sankoch's `zlib` profile, not all of sankoch |
 | setu    | 0.11.0 | dormant  | the wire to aethersafha, spoken by cylander — channel-band on agnos, reads `AGNOS_CHAN`. crab calls nothing of it |
 | takhti  | 0.1.0  | —        | aethersafha's clipboard, which cylander calls. crab does not copy or paste text |
@@ -1709,13 +1722,14 @@ horizontal strip is not.
   neither bar of dhancha's kind rule. **What it is actually gated on is crab's two-pane model** —
   the source/destination pairing the whole M4 write layer rests on. That is a design question and
   belongs to crab, not to dhancha.
-- ⛔ **BOTH M6 GATES WERE WRONG, AND IN DIFFERENT WAYS — re-derived 2026-08-31.**
-  - **The sidebar's "Gate: dhancha TREE" is FALSE — the fifth false gate on record.** Every piece
-    exists: `LIST` (scroll, selection, toolkit-painted highlight), `DH_FLAG_INERT` (section headers
-    the keyboard steps over), `PROGRESS` (capacity bars), padding (indent). Expansion state is app
-    state either way — crab owns its interaction state by the 2026-08-27 ruling — and the small
-    window's drawer is `dh_place_pinned` plus the overlay layer, both shipped in 0.9.23.
-    ⇒ **The sidebar is buildable in crab today, with no dhancha work at all.**
+- ⛔ **THE TWO M6 GATES — re-derived 2026-08-31, and one of them again on 2026-12-31.**
+  - ⛔⛔ **The sidebar's "Gate: dhancha TREE" was REAL, and this line called it FALSE for four months.** The argument was that
+    `LIST`, `DH_FLAG_INERT`, `PROGRESS` and padding were enough. They were, for the flat list of places that 0.8.0 then
+    shipped, and that is not what the canvas draws: 1a is titled *"tree sidebar"*, with `projects` open and `cyrius` and
+    `agnos` below it. **A file manager needs a tree view** (operator, 2026-12-31). dhancha 0.16.0 has the widget and crab's
+    PLACES are a tree on it: `src/folders.cyr`.
+    ⇒ Re-deriving a gate asks two questions: does the piece exist, and **is what can be built without it the thing that was
+    asked for?** Only the first was asked.
   - **The menu bar's gate was REAL but MIS-NAMED.** What was missing was not a `MENU BAR` kind but a
     **horizontal selectable strip**: composing one from a `BOX_H` of labels makes the app paint the
     current item's highlight, which means naming `accent`, which ADR 0001 forbids. dhancha 0.9.26
@@ -1724,10 +1738,9 @@ horizontal strip is not.
     check four passes against the declared graph. ⭐ **crab now CONSUMES it** — this line read
     *"crab consumes none of it yet"*, true on 2026-09-01 and false since **0.8.0**, which built both
     the `F10` menu bar and the A/B view switcher on `dh_list_new_h`.
-  ⇒ **SIX false gates now** — proportional text is the sixth, and it was wrong in a new way again: not about existence or price, but about **which half was missing**. dhancha's font plumbing and rekha's glyph path both exist; what does not is `rekha_advance_width`, so a session would wire a font, watch text render, and only then find every glyph 0.6 em wide.
-  ⇒ **Five before it.** A gate is a claim about another repository, and this one was wrong
-  about *existence* (TREE), about *price* (thumbnails), and about *what was actually missing*
-  (MENU BAR). Re-derive all three before believing a line.
+  ⇒ **Five false gates by then** — proportional text was the fifth, and it was wrong in a new way again: not about existence or price, but about **which half was missing**. dhancha's font plumbing and rekha's glyph path both exist; what does not is `rekha_advance_width`, so a session would wire a font, watch text render, and only then find every glyph 0.6 em wide.
+  ⇒ A gate is a claim about another repository, and this file was wrong about *price* (thumbnails), about *what was actually
+  missing* (MENU BAR), and about a gate that was real (TREE). Re-derive all three before believing a line.
 
 ### What is verified, and what is not
 

@@ -20,6 +20,7 @@ var a_sr = 0;
 var a_places = 0;
 var a_placen = 0;
 var a_vols = 0;
+var a_folders = 0;
 
 # What has the keys
 enum Keys {
@@ -66,6 +67,9 @@ fn a_init(): i64 {
     a_places = alloc(8 * CRAB_PLACE_SZ);
     a_placen = crab_place_add(a_places, 0, "Home", "/usr", &stat);
     a_placen = crab_place_add(a_places, a_placen, "Root", "/", &stat);
+    a_folders = crab_ft_new(0);
+    crab_ft_merge(a_folders, 0 - 1, a_places, a_placen);
+    crab_ft_to(a_folders, 0);
     a_vols = alloc(CRAB_VOL_SZ);
     memset(a_vols, 0, CRAB_VOL_SZ);
     store64(a_vols + CRAB_VOL_BLOCKS, 100);
@@ -83,7 +87,7 @@ fn a_frame(k, view): i64 {
     crab_rs_view(a_rs, view);
     if (view == CRAB_VIEW_COLUMNS) { crab_rs_cols(a_rs, "MM", a_buf, 4, 0); }
     crab_rs_op(a_rs, "MMMM.img", 50, 100, 10, 5);
-    crab_rs_sidebar(a_rs, 1, a_places, a_placen, a_vols, 1, 1, k == K_SIDEBAR);
+    crab_rs_sidebar(a_rs, 1, a_places, a_placen, a_vols, 1, a_folders, k == K_SIDEBAR);
     if (k == K_BAR) { crab_rs_menubar(a_rs, 1, 0 - 1, 0); }
     if (k == K_DROP) { crab_rs_menubar(a_rs, 1, 1, 0); }
     crab_edit_start("MM_M");
