@@ -279,15 +279,16 @@ fn t_show(): i64 {
         v = v + 1;
     }
     n_frame(s, CRAB_VIEW_LIST, 1280);
-    assert_eq(crab_streq_n(dh_widget_text(crab_lhdr), "5 found in ", 11), 0, "the header says how many");
-    var head = dh_widget_text(crab_lhdr);
+    assert_eq(crab_streq_n(dh_widget_text(crab_head_label(0)), "5 found in ", 11), 0, "the header says how many");
+    var head = dh_widget_text(crab_head_label(0));
     assert_eq(load8(head), 53, "5");
     assert_eq(load8(head + 2), 102, "found");
+    assert_eq(dh_widget_next_sibling(crab_head_label(0)), 0, "once, and not again as a number of items");
     crab_find_begin(0, n_root, n_buf, n_sizes, n_times, "note", 0);
     crab_find_step();
     n_count = crab_find_count();
     n_frame(s, CRAB_VIEW_LIST, 1280);
-    head = dh_widget_text(crab_lhdr);
+    head = dh_widget_text(crab_head_label(0));
     assert_eq(load8(head), 51, "3");
     assert_eq(load8(head + 2), 115, "so far");
     var heap = alloc_used();

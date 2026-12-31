@@ -2,6 +2,42 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — 0.14.0 — the window as the canvas draws it
+
+### What an operator sees
+
+- **crab opens at 940 by 520**, from 380 by 220, so the toolbar, the tree and two whole panes are there from the first moment. It is the
+  largest window for which every agnos has a buffer. A desktop that gives another size is followed as before.
+- **The sidebar is open at the start.** `b` closes it and opens it.
+- **A line of accent along the top of the pane that the keys go to**, where its whole header was in the accent. The other pane's path is
+  muted. Under an open menu the line is muted too, and still tells which pane the menu is for.
+- **A header has the path from `~`, and how many entries there are**: `~/projects/cyrius`, `8 items`. The number goes before the path is cut.
+- **The line along the bottom counts**: `8 items · 2 selected · 18.5 KB | ext2 · 40.0 GB free`. Without a mark the selected one is the one under the
+  cursor. The name, size and date of that row are at the right. ⚠ In a window without room for both it is the row, as before, and the
+  counts once something is marked.
+- **What is free is asked again after each write**, and the bars of VOLUMES with it. Until now that took `u`.
+- **A picture before each name**: a folder, or a page with two letters of the file's ending. The gallery has a large one for what is not a
+  picture itself. A folder's name has no `/` beside it. The grid has no pictures and keeps the `/`, and a link keeps its `@`.
+- ⚠ **A size that was not read yet makes the sum `?`**, a pane that is full says `1024 shown` and not `items`, and a volume that says nothing about
+  itself is left out: a number that crab does not have is not made up.
+- ⚠ **Not in the tree of the sidebar**: a row there has no place for a picture in dhancha 0.16.0.
+
+### Changed
+
+- New: `src/status.cyr` (the counts), `src/pictures.cyr`, `crab_pane_head` in `src/ui.cyr`, and `crab_volumes_again`, which asks what is free without
+  making the list of volumes again, because the sidebar's cursor is an index into it.
+- **The roadmap holds open work only**, regrouped into 0.15.0 to 0.19.0: 774 lines are 315. M7, the index, is 0.18.0 now and M8, asking in
+  words, is 0.19.0. The order did not move.
+
+### Measured
+
+- `tests/status.tcyr`, new, **99 / 0**; accent 789, crab 2499, find 121, folders 193, hardening 330, toolbar 133, window 169, all / 0;
+  render_test 78. Forty frames cost the global heap 0 B.
+- 47 faults put in on purpose for this: 46 make a suite fail, and the last changes nothing. The 76 of 0.13.0 again: 75, as then.
+- Host **400,128 B**, agnos **667,728 B** under DCE: +12,432 and +8,336.
+- On agnos 1.59.1 in QEMU: the window as it opens, two files marked and copied (430.3 MB free, then 426.9, which is their 3.4), the other pane, the
+  gallery. No faults.
+
 ## [0.13.0] — 2026-12-31 — the tree of folders and the toolbar, as the canvas draws them
 
 > "A file manager without a tree view is wrong" (operator, 2026-12-31). The canvas had drawn one from the start, and a toolbar

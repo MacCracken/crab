@@ -1,0 +1,87 @@
+# src/status.cyr — what the window says in numbers, as the canvas has it: "9 items" in the header of a pane, and along the bottom
+# "9 items · 2 selected · 35.4 KB | ext2 · 41.2 GB free".
+#
+# ⛔ NO SYSCALL. How much is free is what `crab_volumes_build` was told, and the event loop asks again after each write.
+# ⛔ A NUMBER THAT crab DOES NOT HAVE IS NOT SHOWN AS ONE: a size that was not read yet is `?`, a volume that says nothing about
+# itself is left out, and a listing that is as long as a pane can be is "shown" and not "items", because there may be more.
+
+# As many rows as a pane can have. ⛔ = `CRAB_MAX_ENTRIES`, which is above this file; `tests/status.tcyr` holds them equal.
+var CRAB_ROWS_MOST = 1024;
+
+fn crab_put(dst, n, text): i64 { return n + crab_strcpy_n(dst + n, text, 32); }
+
+# @public — `bytes` as the canvas writes a size, with one place after the point: `6 B`, `2.1 KB`, `41.2 GB`. -> its length.
+# ⚠ Longer than `crab_size_str`, which is for a column of 54 px. -1 is `-` and -2, not known yet, is `?`, as there.
+fn crab_long_size(dst, bytes): i64 {
+    if (bytes == 0 - 2) { return crab_strcpy_n(dst, "?", 32); }
+    if (bytes < 0) { return crab_strcpy_n(dst, "-", 32); }
+    if (bytes < 1024) { return crab_put(dst, crab_u2s(dst, bytes), " B"); }
+    var unit = 0;
+    # In tenths of the unit, and rounded: 1023.96 KB is 1.0 MB and not 1024.0 KB.
+    var tenths = (bytes * 10 + 512) / 1024;
+    if (bytes > 1125899906842624) { tenths = bytes / 1024 * 10; }       # past 1 PB the ten times would not fit
+    while ((tenths >= 10240) && (unit < 3)) { tenths = (tenths + 512) / 1024; unit = unit + 1; }
+    var n = crab_u2s(dst, tenths / 10);
+    store8(dst + n, 46);
+    store8(dst + n + 1, 48 + tenths % 10);
+    n = n + 2;
+    if (unit == 0) { return crab_put(dst, n, " KB"); }
+    if (unit == 1) { return crab_put(dst, n, " MB"); }
+    if (unit == 2) { return crab_put(dst, n, " GB"); }
+    return crab_put(dst, n, " TB");
+}
+
+# @public — how many entries a listing has, in words. -> the length.
+fn crab_items(dst, count): i64 {
+    var n = crab_u2s(dst, count);
+    if (count >= CRAB_ROWS_MOST) { return crab_put(dst, n, " shown"); }
+    if (count == 1) { return crab_put(dst, n, " item"); }
+    return crab_put(dst, n, " items");
+}
+
+# @public — that, with how many are chosen and how large the files among them are. Chosen are the marked ones, or the one the
+# cursor is on: what the next verb is for. ⚠ A folder has no size here, so none is said when only folders are chosen.
+fn crab_status_counts(dst, buf, sizes, marks, sel, count): i64 {
+    var n = crab_items(dst, count);
+    if (count <= 0) { return n; }
+    var chosen = crab_mark_count(marks, count);
+    var one = chosen == 0;
+    if (one == 1) { chosen = 1; }
+    n = crab_put(dst, n, " · ");
+    n = n + crab_u2s(dst + n, chosen);
+    n = crab_put(dst, n, " selected");
+    var files = 0;
+    var sum = 0;
+    var i = 0;
+    while (i < count) {
+        var is = crab_marked(marks, i, count);
+        if (one == 1) { is = i == sel; }
+        if (is == 1) {
+            if (load8(buf + i * CRAB_REC_SZ + CRAB_REC_TYPE) != CRAB_KIND_DIR) {
+                files = files + 1;
+                var size = load64(sizes + i * 8);
+                # One that is not known makes the sum unknown; one that cannot be read has none.
+                if (size == 0 - 2) { sum = 0 - 2; }
+                if ((size > 0) && (sum >= 0)) { sum = sum + size; }
+            }
+        }
+        i = i + 1;
+    }
+    if (files == 0) { return n; }
+    n = crab_put(dst, n, " · ");
+    return n + crab_long_size(dst + n, sum);
+}
+
+# @public — the volume `path` is on and what is free on it, ` | ext2 · 41.2 GB free`, at `dst`; "" when crab was told nothing.
+fn crab_status_free(dst, path, vols, voln): i64 {
+    store8(dst, 0);
+    var v = crab_vol_of(path, 0 - 1, vols, voln);
+    if (v < 0) { return 0; }
+    var rec = vols + v * CRAB_VOL_SZ;
+    if (crab_vol_bytes(load64(rec + CRAB_VOL_BLOCKS), load64(rec + CRAB_VOL_BSIZE)) == 0) { return 0; }
+    var n = crab_put(dst, 0, "  |  ");
+    n = crab_put(dst, n, crab_vol_label(crab_vol_backend(vols, voln, v)));
+    n = crab_put(dst, n, " · ");
+    n = n + crab_long_size(dst + n, crab_vol_bytes(load64(rec + CRAB_VOL_BFREE), load64(rec + CRAB_VOL_BSIZE)));
+    return crab_put(dst, n, " free");
+}

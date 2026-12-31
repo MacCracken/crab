@@ -9,6 +9,8 @@ include "src/path.cyr"
 include "src/folders.cyr"
 include "src/history.cyr"
 include "src/toolbar.cyr"
+include "src/pictures.cyr"
+include "src/status.cyr"
 
 # ⭐⭐ EVERY PER-FRAME ALLOCATION IN THIS FILE GOES THROUGH `dh_falloc` (0.6.0-dev), NOT `alloc`.
 # `dh_falloc` draws from the arena `dh_frame_arena_set` installed and `dh_frame_begin` rewinds — so a
@@ -166,7 +168,7 @@ fn crab_mtime_str(dst, epoch): i64 {
 # ⭐⭐ REAL COLUMNS (M3 *#32*, dhancha 0.9.20). The 13-character name column is gone: NAME is now the
 # REMAINDER column, so it grows with the pane instead of being pinned at a width chosen in 2026-08.
 #
-# ⛔ COLUMNS THAT DO NOT FIT ARE DROPPED, NOT SQUEEZED. crab's default window is 380x220, so a pane
+# ⛔ COLUMNS THAT DO NOT FIT ARE DROPPED, NOT SQUEEZED. In a window of 380x220 a pane
 # is ~187 px — at the system font's 9 px advance that is ~20 characters TOTAL. A MODIFIED column is
 # `2026-08-28 11:04`, sixteen characters, 144 px on its own: showing it at that width would leave
 # four characters for the filename, which is not a file manager. So the pane picks its column set
@@ -264,7 +266,7 @@ enum CrabCol {
     # the files in a real directory apart) and exactly as tall as a list row. So a grid cell shows
     # precisely what a list row's NAME column shows, and the ONLY thing the view changes is how many
     # of them fit. That is the honest description of what this view is for.
-    # ⚠ A pane 374 px wide gets 3 columns; at 187 (two panes at the shipped 380) it gets 2. Against
+    # ⚠ A pane 374 px wide gets 3 columns; at 187 (two panes in 380) it gets 2. Against
     # ~7 visible list rows that is 3x the entries on screen, which is the whole point.
     CRAB_GRID_CELL_H  = 26;
     CRAB_GRID_GAP     = 6;
@@ -310,7 +312,7 @@ enum CrabCol {
 # ⇒ two panes need `panew >= 297`, i.e. a window of **600 px**. The canvas's 420 sits below that and
 # gets one pane, which is what the canvas draws.
 #
-# ⭐ AND THIS IS WHY THE SHIPPED DEFAULT FINALLY SHOWS A DATE. At 380x220 two panes give 187 px each,
+# ⭐ AND THIS IS WHY A WINDOW OF 380 PX SHOWS A DATE. At 380x220 two panes give 187 px each,
 # so `crab_cols_for_width` returns 2 and the MODIFIED column never appeared — while the README and
 # the CHANGELOG headline read "NAME · SIZE · MODIFIED". One pane at 380 gets 374 px and all three
 # columns. The disclosure that used to be a ⚠ in the handoff is now just fixed.
@@ -723,7 +725,7 @@ fn crab_kind_mark(kind): i64 {
     return 0;
 }
 
-fn crab_row(col, spec, ncols, namew, name, is_dir, size, mtime, marked): i64 {
+fn crab_row(col, spec, ncols, namew, name, is_dir, size, mtime, marked, pic): i64 {
     var row = dh_table_row(spec);
     # ⭐ NO BACKGROUND (0.4.10). Rows used to paint their own selection — accent when the pane was
     # active, a muted line-tint when it was not — and dhancha 0.9.8 does exactly that from the LIST's
@@ -733,7 +735,7 @@ fn crab_row(col, spec, ncols, namew, name, is_dir, size, mtime, marked): i64 {
     dh_widget_set_bg(row, 0 - 1);
     dh_widget_set_pref(row, 0, 26);
     # ⭐⭐ A MARKED ROW HAS A BAR AT ITS LEFT EDGE (operator, 2026-12-29), NOT A PREFIX AND NO COLOUR. A marker
-    # character would steal a column from the NAME cell, which at the shipped window is 14 characters wide — and
+    # character would steal a column from the NAME cell, which at 380 px is 14 characters wide — and
     # the names it would cut are exactly the ones the operator marked. The bar has a strip of its own: `CRAB_STRIP`.
     # ⛔ UNTIL 0.12.2 THE NAME WAS IN THE ACCENT, which says where the keys go and nothing else now. ⇒ And a marked
     # row under the cursor did not look marked: its text had to be in the ink that is read on the accent. ⚠ The bar
@@ -743,7 +745,13 @@ fn crab_row(col, spec, ncols, namew, name, is_dir, size, mtime, marked): i64 {
 
     # NAME — the remainder column. A directory keeps its trailing '/', which is why the marker is
     # appended to the truncated text rather than being a column of its own.
-    var nm = crab_shown_name(name, is_dir, namew);
+    # ⚠ Beside its picture a folder needs no `/`; a link keeps its `@`, for its picture is a file's.
+    var shown = is_dir;
+    if (pic == 1) {
+        crab_pic(row, name, is_dir, CRAB_PIC_W);
+        if (is_dir == CRAB_KIND_DIR) { shown = CRAB_KIND_FILE; }
+    }
+    var nm = crab_shown_name(name, shown, namew);
     dh_table_cell(row, spec, 0, nm);
 
     # SIZE — a directory has no meaningful byte size; its "size" is the entry, not its contents.
@@ -866,6 +874,9 @@ fn crab_gal_cell(g, dirpath, rec, is_dir, marked): i64 {
         dh_widget_set_pref(cv, CRAB_THUMB_W, CRAB_THUMB_H);
         dh_widget_set_flex(cv, 0);
         dh_widget_add_child(cell, cv);
+    } elif ((is_dir != CRAB_KIND_FILE) || (crab_is_image(rec) == 0)) {
+        # What has no picture in it has the one of its kind.
+        dh_widget_set_pref(crab_pic(cell, rec, is_dir, 0), 0, CRAB_THUMB_H);
     } else {
         # ⚠ THE BAND IS RESERVED EVEN WITH NO PICTURE, so a cell does not change height when its
         # thumbnail lands and the whole grid does not reflow under the operator's eye mid-scroll.
@@ -885,7 +896,9 @@ fn crab_gal_cell(g, dirpath, rec, is_dir, marked): i64 {
     dh_widget_set_pref(lab, 0, CRAB_GRID_CELL_H);
     dh_widget_set_flex(lab, 0);
     var chars = crab_col_chars(crab_gal_cell_w());
-    var disp = crab_shown_name(rec, is_dir, chars);
+    var shown = is_dir;
+    if (is_dir == CRAB_KIND_DIR) { shown = CRAB_KIND_FILE; }      # its picture says so
+    var disp = crab_shown_name(rec, shown, chars);
     dh_widget_set_text(lab, disp);
     dh_widget_add_child(cell, lab);
     dh_grid_add(g, cell);
@@ -1150,7 +1163,7 @@ fn crab_pa_accel(pact): i64 {
 # ⛔⛆ THE POPUP OPENS **UNDER THE POINTER**, WHICH IS WHY THE HOVER MUST BE ARMED. `menu_x = ptr_x;
 # menu_y = ptr_y;` at the open site, and `dh_place_at_point` puts the popup's top-left AT that point
 # — then FLIPS it above the anchor when it would overhang the window, and CLAMPS it to the margin.
-# At crab's shipped 380x220 a 7-row menu is taller than the space below a mid-window click, so it
+# At 380x220 a 7-row menu is taller than the space below a mid-window click, so it
 # flips: the pointer that opened the menu is then sitting somewhere in the MIDDLE of it, over a row
 # the operator never aimed at. A hover that engaged immediately would move Enter off `Open` onto
 # whatever landed under the stationary cursor — possibly `Delete` — before a muscle had moved.
@@ -1724,7 +1737,7 @@ fn crab_vol_of(path, len, vols, voln): i64 {
 # fall out of work that has now been done twice.
 # ⚠ The chevron the canvas also names IS drawable — CP437 30/31 — and the bar uses it.
 #
-# ⭐ COLLAPSED IS THE DEFAULT, AND THAT IS WHAT MAKES IT AFFORDABLE. At the shipped 380x220 every
+# ⭐ COLLAPSED IS THE DEFAULT, AND THAT IS WHAT MAKES IT AFFORDABLE. At 380x220 every
 # row is contended: the status line owns 22 px, a pane header 28, the tray up to 45. A bar that were
 # always present would cost a listing row forever to show six words. Collapsed it costs **zero**.
 #
@@ -1923,7 +1936,7 @@ fn crab_menubar_sel(w, sel): i64 {
 # symptom survives. Two questions, two rules.
 # @public — how many drop-down rows fit under the bar without covering the status line, at height `h`.
 #
-# ⛔⛆ DERIVED, AND THE NUMBER IS SMALLER THAN ANYONE GUESSES. At the shipped 380x220: 220 minus the
+# ⛔⛆ DERIVED, AND THE NUMBER IS SMALLER THAN ANYONE GUESSES. At 380x220: 220 minus the
 # bar's 22, minus the status line's 22, minus the placer's margin leaves ~170 px, and a menu row is
 # 26 — **six rows**. The roadmap recorded an 11-to-17 row `Go` being *"clamped and flipped to cover
 # BOTH the bar and the status line"*; seventeen rows want 442 px, which is twice the whole window.
@@ -2193,7 +2206,7 @@ fn crab_menubar(parent, sel): i64 {
 #
 # ⛔ SOLO MODE ONLY. Two panes side by side distinguish themselves by POSITION; a strip in each of
 # two headers would be redundant and would beg the question of which one is authoritative. The
-# switcher exists for the case that has no other signal — and at the shipped 380x220 default that is
+# switcher exists for the case that has no other signal — and at 380x220 that is
 # every case, because `crab_two_panes_fit` needs 600 px.
 #
 # ⭐ IT IS A CONTROL AS OF 0.8.5, AND ITS HIT IS ITS OWN. `crab_hit` walks parents against exactly
@@ -2230,7 +2243,7 @@ fn crab_switcher_fit(panew): i64 {
 # never learn exists.
 #
 # ⛔⛔ IT COSTS ZERO ROWS, AND THAT IS THE CONSTRAINT THAT CHOSE ITS HOME. The bar is collapsed by
-# default because *"at the shipped 380x220 every row is contended"* — a permanent bar would spend a
+# default because *"at 380x220 every row is contended"* — a permanent bar would spend a
 # listing row forever to show six words. A permanent BUTTON row would spend one to show a mark, which
 # is the same trade and a worse one. ⇒ It lives INSIDE the status line, which is always drawn: the
 # line becomes a `BOX_H` of [door][text], exactly the shape `crab_pane` already uses when the A/B
@@ -2301,8 +2314,8 @@ fn crab_switcher(parent, which): i64 {
     # this widget needs no model state of its own, and why it cannot drift out of step with the
     # pane it labels: there is only one number.
     dh_list_select(sw, which);
-    # ⚠ THE CURRENT CELL SAYS ITS OWN INK. The strip never has the keys, so its highlight is the muted one, and the
-    # header around it may be in the accent, whose ink cannot be read on that.
+    # ⚠ THE CURRENT CELL SAYS ITS OWN INK. The strip never has the keys, so its highlight is the muted one, and that is
+    # read in the ordinary ink.
     dh_widget_set_fg(dh_list_row_at(sw, which), dh_theme_ink());
     dh_widget_add_child(parent, sw);
     return sw;
@@ -2993,19 +3006,21 @@ fn crab_col_ctx(parent, title, buf, count, sel): i64 {
 # ⭐⭐ WHO HAS THE KEYS, ONCE PER FRAME AND LAST (0.12.2). Everything is built by now, and what stands on top takes them:
 # the panes or the sidebar, then the field to find with, the menu bar, an open menu, the field of the sheet, and a question above all.
 # ⛔ UNTIL THEN AN OPEN MENU WAS DRAWN MUTED OVER A PANE IN THE ACCENT, the wrong way round.
-# `hdr` and `lst` are the driven pane's. Its header has the accent only while the keys really go to that pane, and with
-# it the ink that is read on the accent: the path was 1.27:1 on it in MUDRA dark. ⚠ Beside another pane it keeps a muted
-# header otherwise, because the verbs still act there; alone it needs none.
+# `hdr` and `lst` are the driven pane's. The line along its header has the accent only while the keys really go to that pane.
 # -> the widget that has the keys, or 0.
-fn crab_keys_to(hdr, lst, solo, status): i64 {
+fn crab_keys_to(hdr, lst, status): i64 {
     if (crab_findw != 0) { dh_focus_set(crab_findw); }
     if (crab_mblst != 0) { dh_focus_set(crab_mblst); }
     if (crab_mlst != 0) { dh_focus_set(crab_mlst); }
     if (crab_fieldw != 0) { dh_focus_set(crab_fieldw); }
     if (crab_asking == 1) { dh_focus_set(status); }
     if (dh_has_keys(status) == 1) { crab_accent_on(status); }
-    if (dh_has_keys(lst) == 1) { crab_accent_on(hdr); }
-    elif (solo == 0) { dh_widget_set_bg(hdr, dh_theme_line()); }
+    # ⚠ A pane whose keys went to a menu is still the one the verbs act on: its line is muted, and the other's is fainter.
+    if (hdr != 0) {
+        var line = dh_theme_mute();
+        if (dh_has_keys(lst) == 1) { line = dh_theme_accent(); }
+        dh_widget_set_bg(dh_widget_first_child(hdr), line);
+    }
     return dh_focus_get();
 }
 
@@ -3013,6 +3028,109 @@ fn crab_keys_to(hdr, lst, solo, status): i64 {
 fn crab_accent_on(w): i64 {
     dh_widget_set_bg(w, dh_theme_accent());
     return dh_widget_set_fg(w, dh_theme_on_accent());
+}
+
+# Between what stands at the right of a row and the row's end, in px.
+var CRAB_EDGE = 8;
+
+# `px` of nothing in a row.
+fn crab_air(row, px): i64 {
+    var air = dh_widget_new(BOX);
+    dh_widget_set_pref(air, px, 0);
+    dh_widget_set_flex(air, 0);
+    dh_widget_add_child(row, air);
+    return air;
+}
+
+# The line along the top of a pane's header, in px, as the canvas has it.
+var CRAB_HEAD_LINE = 3;
+
+# What the header of each pane says, for the suite: the label with the path, or 0 when the field is in its place.
+var crab_lhtext = 0;
+var crab_rhtext = 0;
+fn crab_head_label(which): i64 { if (which == 1) { return crab_rhtext; } return crab_lhtext; }
+
+# The header of a pane, 28 px: a line along its top, and below it the path and how many entries there are.
+#
+# ⭐ THE LINE IS WHERE THE KEYS ARE (canvas 1a and 2a; `crab_keys_to` gives it its colour), and the path of the pane that is
+# driven is in the ink of a name while the other one's is muted. ⚠ Until 0.14.0 the whole header was in the accent.
+#
+# ⚠ WHEN ONLY ONE PANE IS ON SCREEN THE HEADER MUST SAY WHICH ONE IT IS. Two panes distinguish themselves by being side by
+# side; one cannot, and a switch would look like the pane going somewhere. With room for it that is the A/B strip
+# (`crab_switcher`), and without the `A  ` or `B  ` before the path.
+# ⭐ WITHOUT THE BAR its two things of the canvas's small window are here: the end of the path, and a button to find with at
+# the right, whose field takes the path's place.
+fn crab_pane_head(col, which, panew, path, count, active, state, solo): i64 {
+    var hdr = dh_widget_new(BOX);
+    dh_widget_set_layout(hdr, BOX_V);
+    dh_widget_set_bg(hdr, dh_theme_panel());
+    dh_widget_set_pref(hdr, 0, 28);
+    dh_widget_set_flex(hdr, 0);
+    var line = dh_widget_new(BOX);
+    dh_widget_set_pref(line, 0, CRAB_HEAD_LINE);
+    dh_widget_set_flex(line, 0);
+    dh_widget_set_bg(line, dh_theme_line());
+    dh_widget_add_child(hdr, line);
+    var row = dh_widget_new(BOX);
+    dh_widget_set_layout(row, BOX_H);
+    dh_widget_set_indent(row, CRAB_STRIP);         # the path stands above the names
+    dh_widget_set_flex(row, 1);
+    dh_widget_add_child(hdr, row);
+    dh_widget_add_child(col, hdr);
+    if (which == 1) { crab_rhdr = hdr; } else { crab_lhdr = hdr; }
+
+    var strip = 0;
+    if (solo != 0) { strip = crab_switcher_fit(panew); }
+    var fq = 0;
+    var fedit = 0;
+    if (crab_fpane == which) { fq = crab_fquery; fedit = crab_fedit; }
+    if (strip == 1) { crab_swlst = crab_switcher(row, which); }
+    if (crab_tbar == 0) {
+        if ((fedit == 1) || (fq != 0)) {
+            crab_hfind = crab_find_field(row, 0, fq, fedit);
+            return hdr;
+        }
+    }
+    var room = panew - 2 * CRAB_STRIP - strip * CRAB_SW_W;
+    var button = 0;
+    if (crab_tbar == 0) { button = strip; }
+    room = room - button * CRAB_TB_BTN;
+    # ⚠ How many there are goes before the path does, and says nothing about a folder that could not be read.
+    var items = dh_falloc(24);
+    crab_items(items, count);
+    var iw = crab_text_w(items) + 14 + CRAB_EDGE;
+    if ((fq != 0) || (room - iw < crab_col_name_min())) { iw = 0; }
+    if ((state != CRAB_PANE_OK) && (state != CRAB_PANE_EMPTY)) { iw = 0; }
+    room = room - iw;
+
+    var text = dh_falloc(CRAB_NAME_MAX + 64);
+    var tilde = dh_falloc(CRAB_PATH_MAX);
+    crab_path_tilde(tilde, path, crab_fhome);
+    if (fq != 0) { crab_found_label(text, tilde, room); }
+    else { crab_path_tail(text, tilde, room); }
+    if ((solo != 0) && (strip == 0)) {
+        var named = dh_falloc(CRAB_NAME_MAX + 68);
+        crab_pane_label(named, CRAB_NAME_MAX + 68, which, text);
+        text = named;
+    }
+    var lab = dh_widget_new(LABEL);
+    dh_widget_set_flex(lab, 1);                    # the path takes whatever the rest leaves
+    dh_widget_set_text(lab, text);
+    if (active == 0) { dh_widget_set_fg(lab, dh_theme_mute()); }
+    dh_widget_add_child(row, lab);
+    if (which == 1) { crab_rhtext = lab; } else { crab_lhtext = lab; }
+    if (iw > 0) {
+        var many = dh_widget_new(LABEL);
+        dh_widget_set_text(many, items);
+        dh_widget_set_text_align(many, ALIGN_END);
+        dh_widget_set_fg(many, dh_theme_mute());
+        dh_widget_set_pref(many, iw - CRAB_EDGE, 0);
+        dh_widget_set_flex(many, 0);
+        dh_widget_add_child(row, many);
+        crab_air(row, CRAB_EDGE);
+    }
+    if (button == 1) { crab_hfind = crab_tool(row, CRAB_TL_FIND, 1); }
+    return hdr;
 }
 
 # ⚠ `dh_list_add` pins each row's flex to 0 for us; flex rows would share the viewport instead of
@@ -3024,69 +3142,11 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
     dh_widget_set_layout(col, BOX_V);
     dh_widget_set_pref(col, panew + CRAB_STRIP, 0);
     dh_widget_set_bg(col, dh_theme_panel());   # pane column surface
-    var hc = dh_theme_panel();                 # pane header bar; the driven pane's gets its colour in `crab_keys_to`
-    # ⚠ WHEN ONLY ONE PANE IS ON SCREEN THE HEADER MUST SAY WHICH ONE IT IS. Two panes distinguish
-    # themselves by being side by side; one pane cannot, and the operator switching with Left/Right
-    # would otherwise see the path change with no way to tell A from B — worse than two panes,
-    # because it looks like navigation rather than a switch.
-    # ⭐ SOLO + ROOM -> the real A/B strip (`crab_switcher`); SOLO + CRAMPED -> the `A `/`B ` text
-    # prefix it replaces, which costs 3 characters instead of 40 px. Two panes need neither.
-    var wide = 0;
-    if (solo != 0) { wide = crab_switcher_fit(panew); }
-    # ⭐ WITHOUT THE BAR ITS TWO THINGS OF THE CANVAS'S SMALL WINDOW ARE HERE: the end of the path, and a button to find
-    # with at the right, whose field takes the path's place.
-    var fq = 0;
-    var fedit = 0;
-    if (crab_fpane == which) { fq = crab_fquery; fedit = crab_fedit; }
-    var field = 0;
-    if (crab_tbar == 0) { if ((fedit == 1) || (fq != 0)) { field = 1; } }
-    var room = panew - 2 * CRAB_STRIP;
-    if (wide == 1) { room = room - CRAB_SW_W; if (crab_tbar == 0) { room = room - CRAB_TB_BTN; } }
-    var ptext = dh_falloc(CRAB_NAME_MAX + 64);
-    if (fq != 0) { crab_found_label(ptext, path, room); }
-    else { crab_path_tail(ptext, path, room); }
-    if ((wide == 1) || (field == 1)) {
-        # ⛔ THE HEADER BECOMES A `BOX_H` AND KEEPS ITS OWN 28 px BAND. It is NOT a new root child:
-        # at the shipped 220 px height every row is contended, and a strip added above the panes
-        # would take one from the listing to say something the header can already say.
-        var hbox = dh_widget_new(BOX);
-        dh_widget_set_layout(hbox, BOX_H);
-        dh_widget_set_bg(hbox, hc);
-        dh_widget_set_indent(hbox, CRAB_STRIP);
-        dh_widget_set_pref(hbox, 0, 28);
-        dh_widget_set_flex(hbox, 0);
-        if (wide == 1) { crab_swlst = crab_switcher(hbox, which); }
-        if (which == 1) { crab_rhdr = hbox; } else { crab_lhdr = hbox; }
-        if (field == 1) { crab_hfind = crab_find_field(hbox, 0, fq, fedit); }
-        else {
-            var plab = dh_widget_new(LABEL);
-            dh_widget_set_flex(plab, 1);           # the path takes whatever the strip leaves
-            dh_widget_set_text(plab, ptext);
-            dh_widget_add_child(hbox, plab);
-            if (crab_tbar == 0) { crab_hfind = crab_tool(hbox, CRAB_TL_FIND, 1); }
-        }
-        dh_widget_add_child(col, hbox);
-    } else {
-        var hdr = dh_widget_new(LABEL);
-        dh_widget_set_bg(hdr, hc);
-        dh_widget_set_indent(hdr, CRAB_STRIP);     # the path stands above the names
-        dh_widget_set_pref(hdr, 0, 28);
-        # ⚠ `dh_falloc`, not `alloc`: `dh_widget_set_text` stores the pointer without copying, so
-        # this string must live exactly as long as the widget does — one frame.
-        var htext = ptext;
-        if (solo != 0) {
-            var hb = dh_falloc(CRAB_PATH_MAX + 4);
-            crab_pane_label(hb, CRAB_PATH_MAX + 4, which, ptext);
-            htext = hb;
-        }
-        dh_widget_set_text(hdr, htext);
-        dh_widget_add_child(col, hdr);
-        if (which == 1) { crab_rhdr = hdr; } else { crab_lhdr = hdr; }
-    }
+    crab_pane_head(col, which, panew, path, count, active, state, solo);
 
     # ⭐⭐ REAL COLUMNS (*#32*, dhancha 0.9.20). The 13-character name column is gone — NAME is the
     # REMAINDER column, so it grows with the pane. ⛔ Columns that do not fit are DROPPED, not
-    # squeezed: at the default 380x220 a pane is ~187 px, and a MODIFIED column alone is 153 px.
+    # squeezed: at 380x220 a pane is ~187 px, and a MODIFIED column alone is 153 px.
     # ⚠ ONE SPEC, READ BY THE HEADER AND EVERY ROW. That shared read is what makes the columns line
     # up; rows laid out independently drift the moment one cell's text changes.
     # ⛔ AND THE SPEC IS ALLOCATED ONCE AND RESET, NEVER BUILT PER FRAME. `alloc` is a bump allocator
@@ -3101,7 +3161,10 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
     dh_cols_set_width(spec, 0, 0);                                    # NAME — the remainder
     if (ncols >= 2) { dh_cols_set_width(spec, 1, crab_col_size_w()); }
     if (ncols >= 3) { dh_cols_set_width(spec, 2, crab_col_mtime_w()); }
-    var namechars = crab_col_chars(panew - dh_cols_fixed_total(spec));
+    # ⭐ THE PICTURES ARE DROPPED BEFORE THE NAME IS SQUEEZED, as a column is: they are there where ten characters of a name
+    # are left beside them.
+    var pic = panew - dh_cols_fixed_total(spec) - CRAB_PIC_W >= crab_col_name_min();
+    var namechars = crab_col_chars(panew - dh_cols_fixed_total(spec) - pic * CRAB_PIC_W);
 
     # ⭐⭐ THE GRID VIEW (M5, dhancha 0.9.25).
     # ⛔ NO COLUMN HEADER IN GRID MODE, and it is skipped rather than built-and-removed: a grid shows
@@ -3152,6 +3215,7 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
     dh_widget_set_indent(chdr, CRAB_STRIP);
     dh_widget_set_pref(chdr, 0, 18);
     dh_widget_set_flex(chdr, 0);
+    if (pic == 1) { crab_air(chdr, CRAB_PIC_W); }
     dh_table_cell(chdr, spec, 0, "NAME");
     if (ncols >= 2) { dh_table_cell(chdr, spec, 1, "SIZE"); }
     if (ncols >= 3) { dh_table_cell(chdr, spec, 2, "MODIFIED"); }
@@ -3165,7 +3229,7 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
         var is_dir = load8(rec + CRAB_REC_TYPE);  # type byte: 1 = dir
         var sz = load64(sizes + i * 8);         # per-entry byte size (-1 = dir/unknown)
         var mt = load64(mtimes + i * 8);
-        crab_row(lst, spec, ncols, namechars, rec, is_dir, sz, mt, crab_marked(marks, i, count));
+        crab_row(lst, spec, ncols, namechars, rec, is_dir, sz, mt, crab_marked(marks, i, count), pic);
         i = i + 1;
     }
     # ⭐ THE EMPTY-PANE NOTICE (M4). Added as a row so it inherits the list's clipping and scroll
@@ -3202,6 +3266,8 @@ var crab_fpane = 0 - 1;
 var crab_fquery = 0;
 var crab_fedit = 0;
 var crab_ffound = 0;
+# What `~` stands for in this frame, or 0.
+var crab_fhome = 0;
 var crab_flooking = 0;
 
 # What the header of such a pane says, at `dst`: `12 found in …/cyrius`, or `12 so far in …`.
@@ -3485,7 +3551,7 @@ fn crab_status_str(buf, sel, sizes, mtimes, count): i64 {
 #   | 380x220   |    1024 |    2 |   1,835,008 |      7 |
 #   | 2560x1440 |    1024 |    3 |   2,621,440 |     10 |
 #
-# ⇒ The ceiling costs SEVEN chunks at the shipped window, not one. Note the second row: at the OLD
+# ⇒ The ceiling costs SEVEN chunks at 380x220, not one. Note the second row: at the OLD
 # 256 cap it already chained, so the claim was stale before the cap bump and the bump only widened
 # the gap.
 #
@@ -4678,7 +4744,7 @@ fn crab_kind_str(name, is_dir): i64 {
 # the font or the column set changes. The rule is **the preview may not cost a pane its SIZE
 # column** — a pane reduced to bare names is not a file manager, and the preview shows the metadata
 # of ONE entry while the column shows it for all of them.
-# ⚠ IT DELIBERATELY DOES NOT DEMAND THREE COLUMNS. Opening the preview at the shipped 380x220 does
+# ⚠ IT DELIBERATELY DOES NOT DEMAND THREE COLUMNS. Opening the preview at 380x220 does
 # drop the panes from three columns to two — but the value that leaves the pane, MODIFIED, is the
 # value the preview then shows for the selected entry. That is a trade the operator asked for by
 # pressing the key, not a silent loss.
@@ -5689,7 +5755,7 @@ fn crab_render(surf, font, rs): i64 {
     # here and the widget did not, and the bar lost every pixel it had.
     var trayh = crab_tray_h(opname, oprate);
     # ⭐ THE MENU BAR TAKES A ROW ONLY WHEN IT IS REVEALED. Collapsed (-1) it costs zero, which is
-    # what makes it affordable at the shipped 220 px height — the same "reserve what you draw"
+    # what makes it affordable at a height of 220 px — the same "reserve what you draw"
     # arithmetic the tray uses, and for the same reason.
     var mbsel = load64(rs + CRAB_RS_MBSEL);
     var mbh = 0;
@@ -5713,6 +5779,9 @@ fn crab_render(surf, font, rs): i64 {
     crab_fquery = load64(rs + CRAB_RS_FQUERY);
     crab_fedit = load64(rs + CRAB_RS_FEDIT);
     crab_ffound = load64(rs + CRAB_RS_FFOUND);
+    crab_fhome = load64(rs + CRAB_RS_HOME);
+    crab_lhtext = 0;
+    crab_rhtext = 0;
     crab_flooking = load64(rs + CRAB_RS_FLOOKING);
     # ⛔ BEFORE THE PANES: their headers have the field when there is no bar. ⚠ Built into nothing yet: it goes above the
     # panes and below the menu bar, which is made later.
@@ -5879,12 +5948,36 @@ fn crab_render(surf, font, rs): i64 {
     # ⚠ THE NOTICE OUTRANKS THE ROW. When crab is asking a question ("delete this?") or reporting a
     # refusal, that is the only thing the status line may say — showing the selected file's size
     # underneath a pending confirmation is how the wrong key gets pressed.
+    dh_widget_add_child(statusrow, status);
     if (crab_notice != 0) { dh_widget_set_text(status, crab_notice); }
     else {
+        # ⭐ WHAT THE PANE HAS AT THE LEFT, AND THE ROW UNDER THE CURSOR AT THE RIGHT. The canvas has only the first; the row
+        # stays, because a column cuts a long name and this is where one reads it. ⚠ Without room for both it is the row,
+        # and the count once something is marked: then that is what the next verb is for.
         crab_rel_rows = (crab_fpane == active_pane) && (crab_fquery != 0);
-        dh_widget_set_text(status, crab_status_str(abuf, asel, asz, amt, acnt));
+        var under = crab_status_str(abuf, asel, asz, amt, acnt);
+        var amk = lmarks; var apath = lpath;
+        if (active_pane == 1) { amk = rmarks; apath = rpath; }
+        var counts = dh_falloc(192);
+        var cn = crab_status_counts(counts, abuf, asz, amk, asel, acnt);
+        if (apath != 0) { crab_status_free(counts + cn, apath, load64(rs + CRAB_RS_VOLS), voln); }
+        var uw = crab_text_w(under) + 14 + CRAB_EDGE;
+        if (crab_doorw != 0) { uw = uw + CRAB_DOOR_W; }
+        if (crab_text_w(counts) + 14 + uw <= w) {
+            dh_widget_set_text(status, counts);
+            var right = dh_widget_new(LABEL);
+            dh_widget_set_text(right, under);
+            dh_widget_set_text_align(right, ALIGN_END);
+            dh_widget_set_fg(right, dh_theme_mute());
+            dh_widget_set_pref(right, crab_text_w(under) + 14, 0);
+            dh_widget_set_flex(right, 0);
+            dh_widget_add_child(statusrow, right);
+            crab_air(statusrow, CRAB_EDGE);
+        } elif (crab_mark_count(amk, acnt) > 0) {
+            store8(counts + cn, 0);
+            dh_widget_set_text(status, counts);
+        } else { dh_widget_set_text(status, under); }
     }
-    dh_widget_add_child(statusrow, status);
     dh_widget_add_child(content, statusrow);
 
     # ⭐ THE OVERLAY GOES LAST — after the status line and after everything else — because sibling
@@ -5937,7 +6030,7 @@ fn crab_render(surf, font, rs): i64 {
     } else { crab_mlst = 0; }
     var khdr = crab_lhdr; var klst = llst;
     if (active_pane == 1) { khdr = crab_rhdr; klst = rlst; }
-    crab_keys_to(khdr, klst, twopanes == 0, status);
+    crab_keys_to(khdr, klst, status);
 
     # ⚠ RECORDED FOR HIT-TESTING, and refreshed here every frame — see the ⛔ on `crab_root`.
     crab_root = root;

@@ -274,9 +274,9 @@ fn t_bar(): i64 {
     var fx = b_find(CRAB_TL_FIND, 420, 14);
     assert_eq(b_n, CRAB_TB_BTN, "its header has the button to find with");
     assert(fx > 380, "at the right");
-    assert_eq(b_eq(dh_widget_text(dh_widget_next_sibling(crab_switcher_widget())), "…/cyrius/docs/development/issues/archived"), 0,
+    assert_eq(b_eq(dh_widget_text(crab_head_label(0)), "…/cyrius/docs/development/issues/archived"), 0,
       "beside the path");
-    assert_eq(b_eq(dh_widget_text(dh_widget_next_sibling(crab_switcher_widget())), "…/docs/development/issues/archived"), 1,
+    assert_eq(b_eq(dh_widget_text(crab_head_label(0)), "…/issues/archived"), 1,
       "of which the end is seen");
     crab_rs_find(b_rs, 0, 0, 1, 0, 0);
     crab_edit_start("abc");
@@ -285,7 +285,7 @@ fn t_bar(): i64 {
     assert(b_n > 300, "the field takes the path's place");
     assert_eq(dh_focus_get() == crab_find_widget(), 1, "and has the keys");
     assert_eq(b_eq(dh_widget_text(crab_find_widget()), "abc"), 1, "with what is typed");
-    # ⛔ The words that were looked for can be read when the keys are in the pane and its header is in the accent.
+    # ⛔ The words that were looked for can be read when the keys are in the pane.
     crab_rs_find(b_rs, 0, "MMMM", 0, 1, 0);
     var sds = b_frame(small, "/h/projects", CRAB_VIEW_LIST, 0);
     var lit = 0;
@@ -295,7 +295,7 @@ fn t_bar(): i64 {
         while (py < 26) { if (sd_surface_pixel_at(sds, px, py) == dh_theme_ink()) { lit = lit + 1; } py = py + 1; }
         px = px + 1;
     }
-    assert_eq(dh_widget_bg(crab_lhdr), dh_theme_accent(), "the header is in the accent");
+    assert_eq(dh_widget_bg(dh_widget_first_child(crab_lhdr)), dh_theme_accent(), "the line of the header is in the accent");
     assert(lit > 100, "and the words in the ink of the field");
     crab_rs_find(b_rs, 0 - 1, 0, 0, 0, 0);
     b_frame(small, "/h", CRAB_VIEW_LIST, 0);

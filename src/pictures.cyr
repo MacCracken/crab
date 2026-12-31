@@ -1,0 +1,87 @@
+# src/pictures.cyr — the small picture before a name: a folder, or a page with two letters of the file's ending, as the canvas
+# has them ("geometric chips with mono extension labels").
+#
+# ⛔ DRAWN, like the buttons of the bar: no face crab draws in has a folder. ⚠ The two letters are text, and only there where
+# they fit: the bitmap face of a host build has 9 px a letter, and then the page is empty.
+# ⛔ NO SYSCALL AND NO DECODER: the letters are read off the name. A picture of what is in a file is the gallery's.
+
+var CRAB_PIC_W  = 22;        # beside a name in a list: 16 px of picture, and the air between them
+var CRAB_PIC_SMALL = 16;
+var CRAB_PIC_LARGE = 44;     # in a cell of the gallery
+
+# What to draw, in the widget's userdata: the two letters, a byte each, and whether it is a folder.
+var CRAB_PIC_FOLDER = 65536;
+
+# @public — the two letters for `name`: those its ending begins with, in capitals, the first in the low byte. 0 when it has
+# no ending, or one that is not of letters and digits. A name that begins with its only dot has none.
+fn crab_pic_letters(name): i64 {
+    var dot = 0;
+    var i = 1;
+    if (load8(name) == 0) { return 0; }
+    while (load8(name + i) != 0) {
+        if (load8(name + i) == 46) { dot = i; }
+        if (load8(name + i) == 47) { dot = 0; if (load8(name + i + 1) != 0) { i = i + 1; } }    # the rest is a name of its own
+        i = i + 1;
+    }
+    if (dot == 0) { return 0; }
+    var two = 0;
+    var k = 0;
+    while (k < 2) {
+        var ch = load8(name + dot + 1 + k);
+        if ((ch >= 97) && (ch <= 122)) { ch = ch - 32; }
+        if (ch == 0) { return two; }
+        if (((ch < 48) || (ch > 57)) && ((ch < 65) || (ch > 90))) { return 0; }
+        two = two | (ch << (8 * k));
+        k = k + 1;
+    }
+    return two;
+}
+
+fn crab_pic_draw(wgt, sds, clx, cly, clw, clh): i64 {
+    var what = dh_widget_userdata(wgt);
+    var size = CRAB_PIC_SMALL;
+    if (dh_widget_h(wgt) > 40) { size = CRAB_PIC_LARGE; }
+    # ⛔ ON THE ACCENT IN THE INK THAT IS READ THERE: a picture is not text, so the toolkit does not do that for it.
+    var shade = dh_theme_mute();
+    var on = 0;
+    var row = dh_widget_parent(wgt);
+    if (row != 0) {
+        var lst = dh_widget_parent(row);
+        if (lst != 0) { if (dh_has_keys(lst) == 1) { on = dh_chosen(lst) == row; } }
+    }
+    if (on == 1) { shade = dh_theme_on_accent(); }
+    var x = dh_widget_x(wgt);
+    if (size == CRAB_PIC_LARGE) { x = x + 4; }
+    var y = dh_widget_y(wgt) + dh_widget_h(wgt) / 2;
+    if ((what & CRAB_PIC_FOLDER) != 0) {
+        # A tab and the folder under it: 14 by 12 in a list
+        var fw = size * 7 / 8;
+        var fh = size * 3 / 4;
+        var tab = size / 8;
+        dh_fill_rect_clip(sds, x, y - fh / 2, fw / 2, tab, shade, clx, cly, clw, clh);
+        return dh_fill_rect_clip(sds, x, y - fh / 2 + tab, fw, fh - tab, shade, clx, cly, clw, clh);
+    }
+    # A page: its edge, on the ground of a field
+    if (on == 0) { dh_fill_rect_clip(sds, x, y - size / 2, size, size, dh_theme_widget(), clx, cly, clw, clh); }
+    dh_rect_clip(sds, x, y - size / 2, size, size, shade, clx, cly, clw, clh);
+    var two: i64[1];
+    two[0] = what & 65535;
+    if (two[0] == 0) { return 0; }
+    var em = size / 2 + 1;
+    if (crab_font == 0) { em = CRAB_TEXT_EM; }
+    var tw = dh_text_width(crab_font, &two, em);
+    if (tw > size - 2) { return 0; }
+    return dh_draw_text_em(sds, crab_font, &two, x + (size - tw) / 2 - dh_text_inset(crab_font), y - em / 2, em,
+      clx, cly, clw, clh, shade);
+}
+
+# The picture for an entry of kind `kind` called `name`, `w` px wide and as high as what it is in.
+fn crab_pic(parent, name, kind, w): i64 {
+    var what = CRAB_PIC_FOLDER;
+    if (kind != CRAB_KIND_DIR) { what = crab_pic_letters(name); }
+    var p = dh_canvas_new(&crab_pic_draw, what);
+    dh_widget_set_pref(p, w, 0);
+    dh_widget_set_flex(p, 0);
+    dh_widget_add_child(parent, p);
+    return p;
+}

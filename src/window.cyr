@@ -11,6 +11,13 @@ var crab_win_shift = 0;
 # event does is owe a frame (`crab_event_frame`).
 var CRAB_EV_THEME = 256;
 
+# The size crab opens at. ⭐ LARGE ENOUGH FOR WHAT THE CANVAS DRAWS: the bar above two panes that have all of their columns,
+# beside the sidebar too (operator, 2026-12-31). Until 0.14.0 it was 380x220, which showed one pane and never the bar.
+# ⛔ AND NO LARGER THAN AGNOS HAS A BUFFER FOR without memory of a graphics card, 2 MB: a larger window would get a smaller
+# picture in its corner. `tests/window.tcyr` holds it to both.
+var CRAB_WIN_W = 940;
+var CRAB_WIN_H = 520;
+
 # @public — what crab asks of its window.
 # ⭐ PREMULTIPLIED, UNCONDITIONALLY. crab's pixels are all of alpha 255, so they are premultiplied as they are, and
 # saying so lets the desktop put them on the screen with the GPU's shader (agnos `#92` op 0x01) and not with its copy

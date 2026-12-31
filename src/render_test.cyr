@@ -230,7 +230,7 @@ fn main(): i64 {
     if (rt_band_has(sds3, 46, 46 + 26, midr + 4, w - 4, ink) == 1) { rightrows = 1; }
     check(rightrows, 1);
 
-    # --- M4: the SOLO layout, at the shipped default window ---------------------------------------
+    # --- M4: the SOLO layout, in a small window --------------------------------------------------
     # ⛔⛔ THE PANE THAT IS NOT SHOWN MUST NOT BE HIT-TESTABLE. `crab_hit` walks parents comparing
     # against `crab_llst` / `crab_rlst`; if the hidden pane were rendered off-screen instead of not
     # at all, clicks would land in a pane nobody can see. Asserting the list pointer is 0 is the
@@ -527,7 +527,7 @@ fn main(): i64 {
     # or, here, cannot observe RUNNING — is not evidence.
     # ⭐⭐ THE SIDEBAR FOLLOWS ITS CURSOR (0.10.1), and it is a tree of folders. ⛔ The model is `src/folders.cyr` and reads
     # nothing, so it is built here from places alone, as `ui.cyr` alone can.
-    # ⚠ A SHORT WINDOW, DELIBERATELY. At the shipped 220 px an 8-row sidebar overflows a 174 px band
+    # ⚠ A SHORT WINDOW, DELIBERATELY. At 220 px an 8-row sidebar overflows a 174 px band
     # by 2 px — real, but a 2 px offset is a marginal thing to assert. 140 px leaves a ~94 px band, so
     # four rows fit against eight needed and the offset must be large. The DEFECT is the same one; the
     # fixture just stops depending on a two-pixel margin.

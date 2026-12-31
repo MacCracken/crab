@@ -1,6 +1,18 @@
 # Handoff — **0.13.0: the tree of folders and the toolbar, as the canvas draws them. 0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-12-31. `VERSION` reads 0.13.0 and the CHANGELOG header agrees.**
+> ⭐⭐ **2026-12-31. `VERSION` reads 0.13.0; 0.14.0 is built, and in the CHANGELOG under Unreleased.** To cut it: `VERSION`, and the header there.
+>
+> ## 0.14.0 — the window as the canvas draws it
+>
+> ⛔ **What changed underneath you:**
+> - **A pane's header is never in the accent.** It is a column of a line and a row, made by `crab_pane_head`; `crab_keys_to` colours the line, which is the
+>   header's first child. What it says is `crab_head_label(which)`, or 0 when the field to find with is there.
+> - **crab opens at 940x520** (`CRAB_WIN_W`, `CRAB_WIN_H`) with the sidebar open. ⛔ More does not fit the 2 MB buffer that every agnos has.
+>   ⚠ **`crab-button`, `crab-door`, `crab-drop` and `crab-pointer` in agnos's `scripts/harness` assume 380x220** and were not changed.
+> - **The first child of a row can be its picture.** `crab_pane` decides that once for a pane (`pic`), for the rows and for the heading above them.
+> - **A folder's `/` is there only where it has no picture**: in the grid, and in a pane too narrow for one.
+> - **`crab_relist` makes the free space an old number** (`crab_vols_old`), and the idle tick asks again. ⛔ With `crab_volumes_again` and not with
+>   `crab_volumes_build`: the sidebar's cursor is an index into that list.
 >
 > ## 0.13.0 — the tree of folders and the toolbar, as the canvas draws them
 >
@@ -30,8 +42,7 @@
 > - **`find_edit` is a third thing that takes every key**, beside the edit sheet and a question, and a question comes first.
 >
 > ⚠ **Not on the target**: a tree of thousands of folders, a find that goes on for seconds, and Shift with the wheel (sideways). All are
-> tested on the host. ⚠ **And no bar in crab's own window there**: it opens at 380x220, and dragging its corner in QEMU did not resize it (the
-> launcher was open, and the grip was not looked into). The bar was seen on the target in a build that opens at 940x520.
+> tested on the host. ⚠ Dragging the window's corner in QEMU did not resize it (the launcher was open, and the grip was not looked into).
 > ⚠ A screendump can catch the compositor half way through a frame, with a row of the old one at the edge. Take it again.
 
 > **2026-12-29, 0.12.2.**
@@ -149,7 +160,7 @@
 > the next change should know.
 >
 > ⚠ **0.11.0 was the ladder's number for Assisted search (M8)** until the operator gave it to the
-> 6.7.9 pin release; M8 reads `0.14.0 · Assisted search` now. The order did not move.
+> 6.7.9 pin release; M8 reads `0.19.0 · Asking` now. The order did not move.
 >
 > ## ⭐⭐ M7 / M8: DAIMON'S SIDE EXISTS — AND FOUR OTHER GATES STILL STAND
 >
@@ -174,8 +185,8 @@
 > as `unknown`, and a walk runs there.
 > ⇒ The filing: `daimon/docs/development/issues/archive/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md`
 > (crab's copy: `docs/development/issues/archived/2026-09-23-daimon-has-no-file-index-tags-or-ranked-search.md`).
-> ⚠ **The release numbers are the operator's**: M7's ladder row is `0.10.0 · The index` (half shipped,
-> duplicates), and Assisted search is 0.14.0. Whether M8 ships ranked by words, labelled so,
+> ⚠ **The release numbers are the operator's**: the index is 0.18.0 on the ladder (its duplicates shipped in
+> 0.10.0), and asking is 0.19.0. Whether M8 ships ranked by words, labelled so,
 > or waits for a table is the operator's call too.
 > ⛔ crab still ships no crab-side indexer (it would silo the shared index) and no "unavailable" rows
 > (the VOLUMES rule). It must run without daimon: the index is an enrichment.

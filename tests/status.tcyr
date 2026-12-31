@@ -1,0 +1,332 @@
+# tests/status.tcyr — what the window says about a pane: its header, the line along the bottom, and the picture before a name.
+# HOST. The frames are the production render's; whose colour is where is `tests/accent.tcyr`.
+include "src/app.cyr"
+
+var s_rs = 0;
+var s_buf = 0;
+var s_sizes = 0;
+var s_times = 0;
+var s_marks = 0;
+var s_vols = 0;
+var s_out = 0;
+var s_sel = 0;
+
+fn s_is(want): i64 { return crab_streq_n(s_out, want, 256); }
+fn s_text(w, want): i64 { if (w == 0) { return 0; } return crab_streq_n(dh_widget_text(w), want, 256); }
+
+fn s_entry(i, name, kind, size): i64 {
+    var rec = s_buf + i * CRAB_REC_SZ;
+    memset(rec, 0, CRAB_REC_SZ);
+    crab_strcpy_n(rec, name, CRAB_NAME_MAX);
+    store8(rec + CRAB_REC_TYPE, kind);
+    store64(s_sizes + i * 8, size);
+    store64(s_times + i * 8, 1788136000);
+    return i + 1;
+}
+
+fn s_setup(): i64 {
+    s_rs = crab_rs();
+    s_buf = alloc(CRAB_MAX_ENTRIES * CRAB_REC_SZ);
+    s_sizes = alloc(CRAB_MAX_ENTRIES * 8);
+    s_times = alloc(CRAB_MAX_ENTRIES * 8);
+    s_marks = alloc(CRAB_MAX_ENTRIES);
+    s_out = alloc(CRAB_PATH_MAX);
+    s_sel = alloc(8);
+    s_vols = alloc(2 * CRAB_VOL_SZ);
+    memset(s_marks, 0, CRAB_MAX_ENTRIES);
+    memset(s_vols, 0, 2 * CRAB_VOL_SZ);
+    store8(s_vols + CRAB_VOL_PREFIX, 47);
+    store64(s_vols + CRAB_VOL_PLEN, 1);
+    store64(s_vols + CRAB_VOL_BSIZE, 4096);
+    store64(s_vols + CRAB_VOL_BLOCKS, 262144);
+    store64(s_vols + CRAB_VOL_BFREE, 131072);
+    crab_strcpy_n(s_vols + CRAB_VOL_SZ + CRAB_VOL_PREFIX, "/mnt/x", 64);
+    store64(s_vols + CRAB_VOL_SZ + CRAB_VOL_PLEN, 6);
+    s_entry(0, "src", CRAB_KIND_DIR, 0 - 1);
+    s_entry(1, "a.txt", CRAB_KIND_FILE, 1536);
+    s_entry(2, "b.txt", CRAB_KIND_FILE, 512);
+    return s_entry(3, "to", CRAB_KIND_LINK, 100);
+}
+
+# ---- the numbers ----------------------------------------------------------------------------
+
+fn s_size(bytes, want): i64 {
+    var n = crab_long_size(s_out, bytes);
+    if (n != crab_cstr_len(s_out, 256)) { return 0; }
+    return s_is(want);
+}
+
+fn t_sizes(): i64 {
+    test_group("a size as the canvas writes it");
+    assert_eq(s_size(0, "0 B"), 1, "nothing");
+    assert_eq(s_size(1023, "1023 B"), 1, "bytes are whole");
+    assert_eq(s_size(1024, "1.0 KB"), 1, "1.0 KB");
+    assert_eq(s_size(2150, "2.1 KB"), 1, "one place after the point");
+    assert_eq(s_size(1048575, "1.0 MB"), 1, "rounded into the next unit and not to 1024.0");
+    assert_eq(s_size(1048576, "1.0 MB"), 1, "1.0 MB");
+    assert_eq(s_size(44237312819, "41.2 GB"), 1, "the disk of the canvas");
+    assert_eq(s_size(3298534883328, "3.0 TB"), 1, "TB");
+    assert_eq(s_size(4503599627370496, "4096.0 TB"), 1, "is the last unit");
+    assert_eq(s_size(9223372036854775807, "8388608.0 TB"), 1, "the largest there is does not turn negative");
+    assert_eq(s_size(0 - 1, "-"), 1, "one that cannot be read");
+    assert_eq(s_size(0 - 2, "?"), 1, "one that was not read yet");
+
+    test_group("how many");
+    crab_items(s_out, 0);
+    assert_eq(s_is("0 items"), 1, "0 items");
+    crab_items(s_out, 1);
+    assert_eq(s_is("1 item"), 1, "1 item");
+    crab_items(s_out, 9);
+    assert_eq(s_is("9 items"), 1, "9 items");
+    crab_items(s_out, CRAB_MAX_ENTRIES);
+    assert_eq(s_is("1024 shown"), 1, "a full pane does not say that it is all there is");
+    assert_eq(CRAB_ROWS_MOST, CRAB_MAX_ENTRIES, "both are the same number");
+    return 0;
+}
+
+fn s_counts(sel, want): i64 {
+    crab_status_counts(s_out, s_buf, s_sizes, s_marks, sel, 4);
+    return s_is(want);
+}
+
+fn t_counts(): i64 {
+    test_group("what is chosen, and how large");
+    assert_eq(s_counts(1, "4 items · 1 selected · 1.5 KB"), 1, "without a mark it is the one the cursor is on");
+    assert_eq(s_counts(0, "4 items · 1 selected"), 1, "a folder has no size to say");
+    store8(s_marks + 1, 1);
+    store8(s_marks + 2, 1);
+    assert_eq(s_counts(3, "4 items · 2 selected · 2.0 KB"), 1, "the marked ones, and not the cursor's");
+    store8(s_marks + 0, 1);
+    assert_eq(s_counts(3, "4 items · 3 selected · 2.0 KB"), 1, "a folder counts, and adds nothing");
+    store64(s_sizes + 8, 0 - 1);
+    assert_eq(s_counts(3, "4 items · 3 selected · 512 B"), 1, "one that cannot be read adds nothing");
+    store64(s_sizes + 8, 0 - 2);
+    assert_eq(s_counts(3, "4 items · 3 selected · ?"), 1, "one that was not read yet makes the sum unknown");
+    store64(s_sizes + 8, 1536);
+    store64(s_sizes + 16, 0 - 2);
+    assert_eq(s_counts(3, "4 items · 3 selected · ?"), 1, "the last of them too");
+    store64(s_sizes + 16, 512);
+    memset(s_marks, 0, 4);
+    crab_status_counts(s_out, s_buf, s_sizes, s_marks, 0, 0);
+    assert_eq(s_is("0 items"), 1, "nothing is chosen where nothing is");
+    crab_status_counts(s_out, s_buf, s_sizes, 0, 1, 4);
+    assert_eq(s_is("4 items · 1 selected · 1.5 KB"), 1, "a pane may have no marks at all");
+
+    test_group("what is free");
+    var want = alloc(256);
+    var wn = crab_put(want, crab_strcpy_n(want, "  |  ", 32), crab_vol_label(crab_vol_backend(s_vols, 1, 0)));
+    crab_put(want, wn, " · 512.0 MB free");
+    assert_eq(crab_status_free(s_out, "/home", s_vols, 1), crab_cstr_len(want, 256), "there is a volume");
+    assert_eq(s_is(want), 1, "with its name and what is free on it");
+    assert_eq(crab_status_free(s_out, "/mnt/x/y", s_vols, 2), 0, "one that says nothing about itself is left out");
+    assert_eq(load8(s_out), 0, "with nothing in its place");
+    assert_eq(crab_status_free(s_out, "/home", s_vols, 0), 0, "and there may be none");
+    # The disk is asked again after a listing, and that is once. ⚠ On the host nobody answers: the numbers stay.
+    var stat[256];
+    crab_volumes_again(s_vols, 1);
+    crab_relist("/", alloc(CRAB_MAX_ENTRIES * CRAB_REC_SZ), alloc(CRAB_MAX_ENTRIES * 8), alloc(CRAB_MAX_ENTRIES * 8), alloc(CRAB_PATH_MAX), &stat);
+    assert_eq(crab_vols_old, 1, "a listing makes the number an old one");
+    assert_eq(crab_volumes_again(s_vols, 1), 0, "and nothing new is no reason for a frame");
+    assert_eq(crab_vols_old, 0, "asked is asked");
+    assert_eq(load64(s_vols + CRAB_VOL_BFREE), 131072, "and what was known is still known");
+    return 0;
+}
+
+# ---- the pictures ---------------------------------------------------------------------------
+
+fn s_two(a, b): i64 { return a | (b << 8); }
+
+fn t_letters(): i64 {
+    test_group("the letters on a page");
+    assert_eq(crab_pic_letters("a.txt"), s_two(84, 88), "TX");
+    assert_eq(crab_pic_letters("boot.PNG"), s_two(80, 78), "PN");
+    assert_eq(crab_pic_letters("x.tar.gz"), s_two(71, 90), "the last ending");
+    assert_eq(crab_pic_letters("a.c"), 67, "one letter");
+    assert_eq(crab_pic_letters("a.7z"), s_two(55, 90), "a figure is a letter here");
+    assert_eq(crab_pic_letters("README"), 0, "no ending");
+    assert_eq(crab_pic_letters(".bashrc"), 0, "nor has a hidden file one");
+    assert_eq(crab_pic_letters(".a.md"), s_two(77, 68), "unless it does");
+    assert_eq(crab_pic_letters("a."), 0, "nothing after the dot");
+    assert_eq(crab_pic_letters("a.~1"), 0, "nor what is no letter");
+    assert_eq(crab_pic_letters("a.\xc3\xa9t"), 0, "nor half a character");
+    assert_eq(crab_pic_letters(""), 0, "no name, no harm");
+    assert_eq(crab_pic_letters("a.d/README"), 0, "what was found below has its own ending, not its folder's");
+    assert_eq(crab_pic_letters("a.d/.rc"), 0, "nor a hidden one there");
+    assert_eq(crab_pic_letters("a/b.md"), s_two(77, 68), "MD");
+    return 0;
+}
+
+# ---- in the window --------------------------------------------------------------------------
+
+fn s_frame(surf, path, view): i64 {
+    store64(s_sel, 0);
+    crab_rs_reset(s_rs);
+    crab_rs_pane(s_rs, 0, s_buf, 4, path, s_sizes, s_times, CRAB_PANE_OK, s_marks, 1, s_sel);
+    crab_rs_pane(s_rs, 1, s_buf, 4, "/other", s_sizes, s_times, CRAB_PANE_OK, 0, 2, s_sel);
+    crab_rs_view(s_rs, view);
+    crab_rs_sidebar(s_rs, 0, 0, 0, s_vols, 1, 0, 0);
+    crab_rs_bar(s_rs, "/home/u", 0, 0);
+    return crab_render(surf, 0, s_rs);
+}
+
+# The text at the left of the bottom line, and what is at its right.
+fn s_left(): i64 { return dh_widget_next_sibling(crab_door_widget()); }
+fn s_right(): i64 { return dh_widget_next_sibling(s_left()); }
+
+fn t_window(): i64 {
+    test_group("the header");
+    var wide = dh_surface_new(CRAB_WIN_W, CRAB_WIN_H);
+    crab_set_frame_font(0);
+    crab_clear_notice();
+    assert(s_frame(wide, "/home/u/docs", CRAB_VIEW_LIST) != 0, "a frame");
+    var lab = crab_head_label(0);
+    assert_eq(s_text(lab, "~/docs"), 1, "home is ~");
+    assert_eq(s_text(crab_head_label(1), "/other"), 1, "and what is not in it is as it is");
+    var many = dh_widget_next_sibling(lab);
+    assert_eq(s_text(many, "4 items"), 1, "with how many there are");
+    assert_eq(dh_widget_x(many) + dh_widget_w(many) + CRAB_EDGE, dh_widget_x(crab_lhdr) + dh_widget_w(crab_lhdr), "clear of the next pane");
+    assert(dh_widget_x(lab) + dh_widget_w(lab) <= dh_widget_x(many), "and of the path");
+    assert_eq(dh_widget_h(crab_lhdr), 28, "it is as high as it was");
+    var line = dh_widget_first_child(crab_lhdr);
+    assert_eq(dh_widget_h(line), CRAB_HEAD_LINE, "the line along its top");
+    assert_eq(dh_widget_y(line), dh_widget_y(crab_lhdr), "at the very top");
+    assert_eq(dh_widget_w(line), dh_widget_w(crab_lhdr), "from end to end");
+    s_frame(wide, "/home/u", CRAB_VIEW_LIST);
+    assert_eq(s_text(crab_head_label(0), "~"), 1, "home itself");
+    s_frame(wide, "/home/us", CRAB_VIEW_LIST);
+    assert_eq(s_text(crab_head_label(0), "/home/us"), 1, "a name that begins like it is not home");
+    crab_path_tilde(s_out, "/a", "/");
+    assert_eq(s_is("/a"), 1, "a home that is the root is no ~");
+    crab_path_tilde(s_out, "/a", 0);
+    assert_eq(s_is("/a"), 1, "and there may be none");
+    # A folder that could not be read has no number of entries.
+    crab_rs_pane(s_rs, 0, s_buf, 0, "/home/u", s_sizes, s_times, CRAB_PANE_GONE, 0, 0, s_sel);
+    crab_render(wide, 0, s_rs);
+    assert_eq(dh_widget_next_sibling(crab_head_label(0)), 0, "one that could not be read says nothing of how many");
+    crab_rs_pane(s_rs, 0, s_buf, 0, "/home/u", s_sizes, s_times, CRAB_PANE_EMPTY, 0, 0, s_sel);
+    crab_render(wide, 0, s_rs);
+    assert_eq(s_text(dh_widget_next_sibling(crab_head_label(0)), "0 items"), 1, "an empty one does");
+    # Without room it is the path that stays.
+    var small = dh_surface_new(190, 300);
+    s_frame(small, "/home/u/docs", CRAB_VIEW_LIST);
+    assert(crab_head_label(0) != 0, "a narrow pane has its path");
+    var beside = dh_widget_next_sibling(crab_head_label(0));
+    if (beside != 0) { assert(dh_widget_kind(beside) != LABEL, "and not the number"); }
+
+    test_group("the line along the bottom");
+    s_frame(wide, "/home/u", CRAB_VIEW_LIST);
+    crab_status_counts(s_out, s_buf, s_sizes, s_marks, 1, 4);
+    var n = crab_cstr_len(s_out, 256);
+    assert_eq(crab_streq_n(dh_widget_text(s_left()), s_out, 256), 0, "there is more on it than the counts");
+    var k = 0;
+    var same = 1;
+    while (k < n) { if (load8(dh_widget_text(s_left()) + k) != load8(s_out + k)) { same = 0; } k = k + 1; }
+    assert_eq(same, 1, "which it begins with");
+    crab_status_free(s_out, "/home/u", s_vols, 1);
+    assert_eq(crab_streq_n(dh_widget_text(s_left()) + n, s_out, 256), 1, "and then what is free");
+    crab_status_str(s_out, 1, s_sizes, s_times, 4);
+    assert(s_right() != 0, "the row under the cursor is at the right");
+    assert_eq(load8(dh_widget_text(s_right())), 97, "a.txt");
+    assert_eq(dh_widget_x(s_right()) + dh_widget_w(s_right()) + CRAB_EDGE, CRAB_WIN_W, "clear of the edge");
+    crab_ask("delete a.txt?");
+    s_frame(wide, "/home/u", CRAB_VIEW_LIST);
+    assert_eq(s_text(s_left(), "delete a.txt?"), 1, "a question");
+    assert_eq(s_right(), 0, "is alone on it");
+    crab_clear_notice();
+    # ⛔ Where there is no room for both nothing is cut in two: the row, or the counts once something is marked.
+    var mid = dh_surface_new(420, 400);
+    s_frame(mid, "/home/u", CRAB_VIEW_LIST);
+    assert_eq(load8(dh_widget_text(s_left())), 97, "the row when there is no room for both");
+    assert_eq(s_right(), 0, "alone");
+    store8(s_marks + 1, 1);
+    store8(s_marks + 2, 1);
+    s_frame(mid, "/home/u", CRAB_VIEW_LIST);
+    assert_eq(s_text(s_left(), "4 items · 2 selected · 2.0 KB"), 1, "and the counts when something is marked, without the disk");
+    memset(s_marks, 0, 4);
+    return 0;
+}
+
+fn s_name(view, i): i64 {
+    if (crab_view_is_grid(view) == 1) { return dh_widget_first_child(dh_grid_cell_at(crab_pane_widget(0), i)); }
+    return dh_widget_first_child(dh_list_row_at(crab_pane_widget(0), i));
+}
+
+fn t_pictures(): i64 {
+    test_group("the picture before a name");
+    var wide = dh_surface_new(CRAB_WIN_W, CRAB_WIN_H);
+    s_frame(wide, "/home/u", CRAB_VIEW_LIST);
+    var p = s_name(CRAB_VIEW_LIST, 0);
+    assert_eq(dh_widget_kind(p), CANVAS, "a folder has one");
+    assert_eq(dh_widget_userdata(p), CRAB_PIC_FOLDER, "of a folder");
+    assert_eq(s_text(dh_widget_next_sibling(p), "src"), 1, "and needs no slash beside it");
+    p = s_name(CRAB_VIEW_LIST, 1);
+    assert_eq(dh_widget_userdata(p), s_two(84, 88), "a file has a page with its letters");
+    p = s_name(CRAB_VIEW_LIST, 3);
+    assert_eq(dh_widget_userdata(p), 0, "a link has a page");
+    assert_eq(s_text(dh_widget_next_sibling(p), "to@"), 1, "and still says that it is one");
+    # The word NAME stands above the names, not above the pictures.
+    var chdr = dh_widget_next_sibling(crab_lhdr);
+    var name = dh_widget_next_sibling(dh_widget_first_child(chdr));
+    assert_eq(s_text(name, "NAME"), 1, "the heading");
+    assert_eq(dh_widget_x(name), dh_widget_x(dh_widget_next_sibling(p)), "is above the names");
+    # A long name is cut where the picture leaves off, and not where it would end without one.
+    crab_strcpy_n(s_buf + CRAB_REC_SZ, "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij", CRAB_NAME_MAX);
+    s_frame(wide, "/home/u", CRAB_VIEW_LIST);
+    var cell = dh_widget_next_sibling(s_name(CRAB_VIEW_LIST, 1));
+    assert(crab_text_w(dh_widget_text(cell)) <= dh_widget_w(cell), "a name does not run into its size");
+    assert(crab_text_w(dh_widget_text(cell)) > dh_widget_w(cell) - 2 * crab_char_w(), "and has all the room there is");
+    s_entry(1, "a.txt", CRAB_KIND_FILE, 1536);
+    # ⛔ What is not wide enough for ten letters of a name beside it has none.
+    var w = 150;
+    var with = 0;
+    var wrong = 0;
+    while (w < 500) {
+        var surf = dh_surface_new(w, 300);
+        s_frame(surf, "/home/u", CRAB_VIEW_LIST);
+        p = s_name(CRAB_VIEW_LIST, 1);
+        if (dh_widget_kind(p) == CANVAS) {
+            with = with + 1;
+            if (dh_widget_w(dh_widget_next_sibling(p)) < crab_col_name_min()) { wrong = wrong + 1; }
+        }
+        w = w + 7;
+    }
+    assert(with > 20, "most widths have them");
+    assert(with < 50, "and some do not");
+    assert_eq(wrong, 0, "and no name is squeezed for one");
+
+    s_frame(wide, "/home/u", CRAB_VIEW_GALLERY);
+    p = s_name(CRAB_VIEW_GALLERY, 0);
+    assert_eq(dh_widget_userdata(p), CRAB_PIC_FOLDER, "the gallery has a large one");
+    assert_eq(dh_widget_h(p), CRAB_THUMB_H, "as high as a picture of a file is");
+    assert_eq(s_text(dh_widget_next_sibling(p), "src"), 1, "without the slash too");
+    s_frame(wide, "/home/u", CRAB_VIEW_GRID);
+    assert_eq(s_text(dh_grid_cell_at(crab_pane_widget(0), 0), "src/"), 1, "the grid has none, and keeps the slash");
+
+    # What it looks like: the ink of the row it is on.
+    var sds = s_frame(wide, "/home/u", CRAB_VIEW_LIST);
+    p = s_name(CRAB_VIEW_LIST, 0);
+    assert_eq(sd_surface_pixel_at(sds, dh_widget_x(p) + 3, dh_widget_y(p) + 14), dh_theme_mute(), "a folder is muted");
+    crab_rs_pane(s_rs, 0, s_buf, 4, "/home/u", s_sizes, s_times, CRAB_PANE_OK, s_marks, 0, s_sel);
+    sds = crab_render(wide, 0, s_rs);
+    p = s_name(CRAB_VIEW_LIST, 0);
+    assert_eq(sd_surface_pixel_at(sds, dh_widget_x(p) + 3, dh_widget_y(p) + 14), dh_theme_on_accent(), "under the cursor it is in the ink of the accent");
+    var heap = alloc_used();
+    var i = 0;
+    while (i < 40) { s_frame(wide, "/home/u", crab_view_at(i % 4)); i = i + 1; }
+    assert_eq(alloc_used() - heap, 0, "forty frames of all this cost the heap nothing");
+    return 0;
+}
+
+fn main(): i64 {
+    alloc_init();
+    s_setup();
+    t_sizes();
+    t_counts();
+    t_letters();
+    t_window();
+    t_pictures();
+    return assert_summary();
+}
+
+fn _entry(): i64 { var r = main(); syscall(SYS_EXIT, r); return 0; }
+_entry();

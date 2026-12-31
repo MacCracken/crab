@@ -122,8 +122,9 @@ entry. Panes start at `/bin` and `/` unless you name them: `crab [LEFT] [RIGHT]`
 every row line up. NAME is the **remainder** column, so it grows with the pane; a truncated name is
 still marked with `~`. ⚠ **Columns that do not fit are dropped, not squeezed**, and below 600 px the
 second pane leaves entirely in favour of an A/B switcher — both thresholds derived from what a pane
-can honestly show rather than copied from a mockup. The **status line** carries the active
-selection's name, size and modified date. ⛔ **Dotfiles are never hidden**, deliberately: hiding them
+can honestly show rather than copied from a mockup. Each name has a small **picture** before it, of a folder or of a page with
+two letters of the file's ending. The **status line** says how many entries there are, how many are selected and how large they
+are, and what is free on the volume; at its right are the name, size and date of the row under the cursor. ⛔ **Dotfiles are never hidden**, deliberately: hiding them
 is only safe where there is a way to reveal them, and crab has no such affordance. crab opens its window on the
 `aethersafha` desktop through `cylander` and presents on a real agnos kernel, observed under QEMU at `-smp 4`.
 
@@ -186,7 +187,7 @@ no memory to give, the preview says *out of memory* and crab asks again after tw
 - **What was found cannot be copied, moved, renamed or deleted where it is shown.** Enter goes to it, and there it can.
 - **Columns shows one parent, not a chain of them.** It is a view of one pane with its parent beside
   it, not a miller view several folders deep.
-- **The sidebar is a tree of folders**: `b` opens it, each of PLACES opens in it and so does every folder below, and the one the
+- **The sidebar is a tree of folders**: it is open at the start, and `b` closes it. Each of PLACES opens in it and so does every folder below, and the one the
   active pane is in is marked. An arrow opens, a name goes there; `Tab` gives it the keys. ⚠ A link to a folder is not in it.
   **VOLUMES** lists each mounted filesystem below, over a capacity bar, on agnos `mountlist`#104 and `statfs`#103.
 - **The middle mouse button marks the row under the pointer (0.9.5)** — the same thing `Space` does,
@@ -216,7 +217,7 @@ no memory to give, the preview says *out of memory* and crab asks again after tw
 - **`crab --help` lists the keys**, `crab --about` introduces Bueller, and an unknown flag says which
   one it did not know. **`crab --version`** (also `-V`, 0.12.0) prints the number the build took from
   `VERSION`.
-- **`Go` on the menu bar needs a window tall enough for its rows** — six fit at 380×220 — and is
+- **`Go` on the menu bar needs a window tall enough for its rows** — all of them fit in the one crab opens, and six at 380×220 — and is
   refused out loud when they do not. The sidebar has the same places and volumes at any height.
 - **No column sorting from the headers.** The headers are labels, not buttons — `s` cycles the sort
   mode. Clicking a header does nothing, deliberately: it is not wired, rather than wired and silent.

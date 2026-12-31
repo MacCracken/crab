@@ -59,6 +59,21 @@ fn tw_types(usage): i64 {
     return ch;
 }
 
+fn t_size(): i64 {
+    test_group("the size crab opens at");
+    crab_set_frame_font(0);
+    assert_eq(crab_bar_fit(CRAB_WIN_W, CRAB_WIN_H), 1, "the bar is there");
+    assert_eq(crab_two_panes_fit(CRAB_WIN_W), 1, "with two panes");
+    assert_eq(crab_sidebar_shown(CRAB_WIN_W, 0, 1), 1, "there is room for the sidebar");
+    assert_eq(crab_two_panes_fit(CRAB_WIN_W - crab_sb_w(CRAB_WIN_W)), 1, "and still for two panes with all of their columns");
+    var pane = (CRAB_WIN_W - crab_sb_w(CRAB_WIN_W) - CRAB_PANE_GAP) / 2;
+    assert_eq(crab_cols_for_width(pane - CRAB_PIC_W), 3, "with the pictures before the names as well");
+    # ⛔ A larger one is not had on every AGNOS, and then the picture is smaller than the window.
+    assert(CRAB_WIN_W * CRAB_WIN_H * 4 <= _CYL_SETU_SURE, "and it fits the buffer that every AGNOS has");
+    assert(crab_mb_drop_rows(CRAB_WIN_H) >= CRAB_PLACES_MAX + CRAB_VOLS_MAX, "and Go with every place and volume there can be");
+    return 0;
+}
+
 fn t_open(): i64 {
     test_group("window — no desktop");
     # On a socket nobody listens on, so that a desktop which is running is never reached from here.
@@ -269,6 +284,7 @@ fn t_end(): i64 {
 fn main(): i64 {
     alloc_init();
     tw_msg = setu_msg_new();
+    t_size();
     var surf = t_open();
     t_events();
     t_shift();

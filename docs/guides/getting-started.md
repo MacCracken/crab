@@ -16,6 +16,7 @@ cyrius test                              # runs tests/*.tcyr
 - `tests/window.tcyr` — the window: crab's side of a real setu connection, with the test as the desktop.
 - `tests/folders.tcyr` — the tree of folders in the sidebar, over real folders it makes in `build/ft`.
 - `tests/toolbar.tcyr` — the bar above the panes, back and forward, and the path as steps.
+- `tests/status.tcyr` — a pane's header, the counts along the bottom, and the pictures before the names.
 - `tests/find.tcyr` — find by name, over real folders it makes in `build/find`.
 - `tests/accent.tcyr` — the accent is only where the keys go, and marked files, on the pixels of the render.
 - `src/render_test.cyr` — the pixel assertions. `cyrius test` does not run it; `.github/workflows/ci.yml` does.

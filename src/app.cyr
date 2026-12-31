@@ -1524,7 +1524,31 @@ fn crab_places_sub(dst, n, home, name, scr, statbuf): i64 {
 # would ask for far too many records.
 # ⚠ A VOLUME THAT WILL NOT `statfs` IS STILL LISTED, with zeroed capacity. It is mounted — the
 # operator should see it — and `crab_vol_pct` answers 0 for an unknowable volume by construction.
+# 1 when something was written, or a pane went somewhere, since the volumes were asked: the idle tick asks them again.
+var crab_vols_old = 0;
+
+# How much is free on each volume that is listed, asked again: one syscall a volume. -> 1 when a number is another one.
+# ⛔ THE LIST ITSELF STAYS, because the sidebar's cursor is an index into it. What was mounted or taken away is for `u`.
+fn crab_volumes_again(vols, voln): i64 {
+    crab_vols_old = 0;
+    var other = 0;
+    #ifdef CYRIUS_TARGET_AGNOS
+    var sfs[STATFS_BUFSZ];                            # the wrapper writes past the kernel's 32 bytes
+    var i = 0;
+    while (i < voln) {
+        var rec = vols + i * CRAB_VOL_SZ;
+        if (sys_statfs(rec + CRAB_VOL_PREFIX, load64(rec + CRAB_VOL_PLEN), &sfs) == 0) {
+            if (load64(&sfs + STATFS_BFREE) != load64(rec + CRAB_VOL_BFREE)) { other = 1; }
+            store64(rec + CRAB_VOL_BFREE, load64(&sfs + STATFS_BFREE));
+        }
+        i = i + 1;
+    }
+    #endif
+    return other;
+}
+
 fn crab_volumes_build(dst): i64 {
+    crab_vols_old = 0;
     var n = 0;
     #ifdef CYRIUS_TARGET_AGNOS
     var sfs[STATFS_BUFSZ];                            # the wrapper writes past the kernel's 32 bytes
@@ -2695,6 +2719,7 @@ fn crab_relist(path, buf, sizes, mtimes, pathscr, statbuf): i64 {
     # refer to different files. Renaming `b.png` over `a.png` leaves `a.png` gone and the cache
     # still holding its size.
     crab_thumb_forget();
+    crab_vols_old = 1;                           # and what is free on a disk may be another number now
     return crab_relist_keep_thumbs(path, buf, sizes, mtimes, pathscr, statbuf);
 }
 

@@ -214,6 +214,18 @@ fn crab_steps(parent, path, home, room): i64 {
     return box;
 }
 
+# @public — `path` with `~` for `home`, at `dst` (CRAB_PATH_MAX bytes). ⚠ Not for a home that is the root, or 0.
+fn crab_path_tilde(dst, path, home): i64 {
+    if (home != 0) {
+        var n = crab_cstr_len(home, CRAB_PATH_MAX);
+        if ((n > 1) && (crab_path_within(home, path, CRAB_PATH_MAX) == 1)) {
+            store8(dst, 126);
+            return 1 + crab_strcpy_n(dst + 1, path + n, CRAB_PATH_MAX - 1);
+        }
+    }
+    return crab_strcpy_n(dst, path, CRAB_PATH_MAX);
+}
+
 # @public — `path` in `px` px, at `dst`: whole, or with `…` for the folders at its beginning. ⛔ Its END is what says where
 # one is, and a header used to cut that off.
 fn crab_path_tail(dst, path, px): i64 {

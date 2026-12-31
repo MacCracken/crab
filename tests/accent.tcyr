@@ -84,7 +84,7 @@ fn a_frame(k, view): i64 {
     store64(a_sl, 0);
     store64(a_sr, 0);
     crab_rs_reset(a_rs);
-    crab_rs_pane(a_rs, 0, a_buf, 4, "/MMMM", a_num, a_num, CRAB_PANE_OK, a_marks, 1, a_sl);
+    crab_rs_pane(a_rs, 0, a_buf, 4, "/MMMM/MMMM", a_num, a_num, CRAB_PANE_OK, a_marks, 1, a_sl);
     crab_rs_pane(a_rs, 1, a_buf, 4, "/MM", a_num, a_num, CRAB_PANE_OK, a_none, 2, a_sr);
     crab_rs_view(a_rs, view);
     if (view == CRAB_VIEW_COLUMNS) { crab_rs_cols(a_rs, "MM", a_buf, 4, 0); }
@@ -150,19 +150,27 @@ fn t_only(view): i64 {
     return 0;
 }
 
-# The text on the accent is in the ink for it: the header's path, the question.
+# The colour of the line along the top of a pane's header.
+fn a_line(hdr): i64 { return dh_widget_bg(dh_widget_first_child(hdr)); }
+
+# What says which pane is driven, and the text that is on the accent: a chosen row's, the question.
 fn t_text(): i64 {
     var sds = a_frame(K_LEFT, CRAB_VIEW_LIST);
     var on = dh_theme_on_accent();
     var ink = dh_theme_ink();
-    assert(a_in(sds, crab_lhdr, on) > 100, "the path is read on the accent");
-    assert(a_in(sds, crab_rhdr, ink) > 50, "the other pane's in the ordinary ink");
-    if (ink != on) { assert_eq(a_in(sds, crab_lhdr, ink), 0, "and not in the ordinary ink"); }
+    var mute = dh_theme_mute();
+    assert_eq(a_in(sds, crab_lhdr, dh_theme_accent()), CRAB_HEAD_LINE * dh_widget_w(crab_lhdr), "a line of the accent along the header");
+    assert_eq(a_line(crab_rhdr), dh_theme_line(), "and an ordinary one along the other pane's");
+    assert(a_in(sds, crab_lhdr, ink) > 100, "the path of the pane that is driven is in the ink of a name");
+    assert(a_in(sds, crab_rhdr, mute) > 50, "the other one's is muted");
+    if (ink != mute) { assert_eq(a_in(sds, crab_rhdr, ink), 0, "all of it"); }
+    assert(a_in(sds, crab_llst, on) > 100, "the chosen row is read on the accent");
     # The driven pane without the keys: still told from the other one, and still to be read.
     sds = a_frame(K_MENU, CRAB_VIEW_LIST);
-    assert(a_in(sds, crab_lhdr, dh_theme_line()) > 1000, "a muted header under an open menu");
+    assert_eq(a_line(crab_lhdr), mute, "a muted line under an open menu");
     assert(a_in(sds, crab_lhdr, ink) > 100, "with its path");
-    assert_eq(a_in(sds, crab_rhdr, dh_theme_line()), 0, "and the other pane has none");
+    assert_eq(a_line(crab_rhdr), dh_theme_line(), "and the other pane has the ordinary one");
+    assert(mute != dh_theme_line(), "which is another colour");
     var sy = AH - CRAB_STATUS_H - 2;
     sds = a_frame(K_QUESTION, CRAB_VIEW_LIST);
     assert(a_count(sds, 0, sy, AW, AH, on) > 100, "the question is read on the accent");
@@ -232,7 +240,7 @@ fn t_marks(view): i64 {
     return 0;
 }
 
-# One pane alone, with the A/B strip in its header: both letters are to be read, whatever the header is.
+# One pane alone, with the A/B strip in its header: both letters are to be read.
 fn t_strip(): i64 {
     AW = 420;
     a_surf = dh_surface_new(AW, AH);
@@ -242,7 +250,7 @@ fn t_strip(): i64 {
     var b = dh_list_row_at(crab_switcher_widget(), 1);
     assert(a_in(sds, a, dh_theme_ink()) > 10, "A is the pane that is shown, on the muted ground");
     assert(a_in(sds, a, dh_theme_line()) > 100, "which it has");
-    assert(a_in(sds, b, dh_theme_on_accent()) > 10, "B, on the accent");
+    assert(a_in(sds, b, dh_theme_ink()) > 10, "B, on the ground of the header");
     sds = a_frame(K_MENU, CRAB_VIEW_LIST);
     a = dh_list_row_at(crab_switcher_widget(), 0);
     b = dh_list_row_at(crab_switcher_widget(), 1);

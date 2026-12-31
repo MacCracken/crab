@@ -20,8 +20,8 @@ include "src/app.cyr"
 fn main(): i64 {
     alloc_init();
     crab_stat_trace_init();
-    var w = 380;
-    var h = 220;
+    var w = CRAB_WIN_W;
+    var h = CRAB_WIN_H;
 
     # Two panes, each listing a real directory. On agnos, getdents (#29) fills a buffer of
     # fixed records; on the host the panes stay empty (render_test mocks them).
@@ -164,15 +164,12 @@ fn main(): i64 {
     }
 
     var active_pane = 0;   # 0 = left, 1 = right
-    # ⭐ THE PREVIEW COLUMN'S TOGGLE (M5). ⚠ OFF BY DEFAULT, and that is the conservative choice
-    # rather than the timid one: crab's shipped window is 380x220, where opening the preview costs
-    # the panes their MODIFIED column. A view that reflows the moment the app starts is a view the
-    # operator did not ask for.
+    # ⭐ THE PREVIEW COLUMN'S TOGGLE (M5). ⚠ OFF BY DEFAULT: it takes its width from the panes, and in a small window
+    # their MODIFIED column.
     var pv_open = 0;
-    # ⭐ THE SIDEBAR (M6). ⚠ OFF BY DEFAULT and for the same reason the preview is: at the shipped
-    # 380x220 it would cost the panes their MODIFIED column on the first frame, and a view that
-    # reflows the moment the app starts is a view the operator did not ask for.
-    var sb_open = 0;
+    # ⭐ THE SIDEBAR IS OPEN FROM THE START, as the canvas has it always. ⚠ Until 0.14.0 it was closed, because crab opened a
+    # window of 380x220, where it took a column from the panes.
+    var sb_open = 1;
     # ⭐⭐ THE SIDEBAR'S KEYBOARD ROUTE (0.8.3). ⛔ TWO FLAGS, AND NEITHER IS `active_pane`.
     # `sb_focus` is the operator's WANT — "my keys drive the sidebar" — and where its cursor is, is in `folders`: on a
     # folder of the tree or on a volume, never a place index and never a pane index.
@@ -184,7 +181,7 @@ fn main(): i64 {
     # ⚠ The WANT is published to the renderer raw; `crab_sb_focus_eff` filters it on both sides.
     var sb_focus = 0;
     # ⭐ THE MENU BAR (M6, canvas turn 2). -1 = collapsed, which is the DEFAULT and what makes it
-    # affordable: at 380x220 an always-present bar would cost a listing row forever to show four
+    # affordable: in a window of 380x220 an always-present bar would cost a listing row forever to show four
     # words. `mb_drop` is separate — the bar can be revealed with nothing dropped, which is the
     # state the operator arrows along.
     var mb_sel = 0 - 1;
@@ -290,6 +287,7 @@ fn main(): i64 {
     # including the ones that are not in columns view: it must CLEAR the fields as well as set
     # them, or a stale listing survives the view being left. See `crab_cols_sync`.
     crab_cols_sync(rs, view_mode, active_pane, lpath, rpath, pathscr, statbuf);
+    if (crab_sidebar_shown(w, pv_open, sb_open) == 1) { crab_ft_follow(folders, lpath, 0, vols, voln); }
     crab_rs_sidebar(rs, sb_open, places, placen, vols, voln, folders, sb_focus);
     crab_rs_menubar(rs, mb_sel, mb_drop, mb_item);
     crab_rs_bar(rs, home, 0, 0);
@@ -2565,6 +2563,10 @@ fn main(): i64 {
             # ⭐ WHERE THE PANES ARE NOW, for the way back. See the head of `src/history.cyr`.
             crab_hist_note(hist_l, lpath);
             crab_hist_note(hist_r, rpath);
+        }
+        # ⭐ WHAT IS FREE ON A DISK IS ASKED AGAIN after a write, once nothing is under way. ⚠ A frame only for another number.
+        if ((running == 1) && (ev == 0) && (crab_vols_old == 1) && (crab_op_active() == 0)) {
+            if (crab_volumes_again(vols, voln) == 1) { frame_due = CRAB_FRAME_HARD; }
         }
         # ⭐ THE TREE OF THE SIDEBAR CATCHES UP: one open folder per tick that a listing or a write of crab's may
         # have changed. ⚠ A frame only when that made a difference, for the reason above.

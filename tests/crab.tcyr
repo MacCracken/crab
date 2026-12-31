@@ -356,7 +356,7 @@ fn main() {
     dh_cols_set_width(tspec, 0, 0);
     dh_cols_set_width(tspec, 1, crab_col_size_w());
     var lst = dh_list_new(26);
-    crab_row(lst, tspec, 2, 13, nm, 0, 1234, 0, 0);
+    crab_row(lst, tspec, 2, 13, nm, 0, 1234, 0, 0, 0);
     var roww = dh_widget_first_child(lst);
     assert(roww != 0, "the row widget was built");
     var namecell = dh_widget_first_child(roww);
@@ -364,13 +364,13 @@ fn main() {
     assert_eq(load8(dh_widget_text(namecell) + 12), 126, "a name longer than the column ends in '~'");
     store8(nm + 13, 0);                              # exactly 13 characters — fits
     var lst2 = dh_list_new(26);
-    crab_row(lst2, tspec, 2, 13, nm, 0, 1234, 0, 0);
+    crab_row(lst2, tspec, 2, 13, nm, 0, 1234, 0, 0, 0);
     var roww2 = dh_widget_first_child(lst2);
     var namecell2 = dh_widget_first_child(roww2);
     assert(load8(dh_widget_text(namecell2) + 12) != 126, "a name that exactly fits is NOT marked truncated");
     # ⭐ AND THE COLUMN WIDTH IS NOW WHAT DECIDES, which is the whole point of retiring the 13.
     var lst3 = dh_list_new(26);
-    crab_row(lst3, tspec, 2, 30, nm, 0, 1234, 0, 0);    # a WIDER column — the same name is not cut
+    crab_row(lst3, tspec, 2, 30, nm, 0, 1234, 0, 0, 0);    # a WIDER column — the same name is not cut
     var namecell3 = dh_widget_first_child(dh_widget_first_child(lst3));
     assert(load8(dh_widget_text(namecell3) + 12) != 126, "a wider column does NOT truncate the same name");
 
@@ -440,10 +440,10 @@ fn main() {
     assert_eq(crab_two_panes_fit(600), 1, "600 is the first width where BOTH panes get all three columns");
     assert_eq(crab_two_panes_fit(599), 0, "...and one pixel under it is one pane plus the switcher");
     assert_eq(crab_two_panes_fit(420), 0, "the canvas's small size gets one pane, which is what the canvas draws");
-    assert_eq(crab_two_panes_fit(380), 0, "⭐ and so does crab's shipped default");
+    assert_eq(crab_two_panes_fit(380), 0, "⭐ and so does 380");
     assert_eq(crab_two_panes_fit(0), 0, "a degenerate width does not divide into two panes");
     assert_eq(crab_two_panes_fit(0 - 100), 0, "...nor does a negative one");
-    # ⛔⛔ THE POINT OF THE WHOLE CHANGE, AS AN ASSERTION. At the shipped 380 the two-pane split gave
+    # ⛔⛔ THE POINT OF THE WHOLE CHANGE, AS AN ASSERTION. At 380 the two-pane split gave
     # each pane 187 px, so `crab_cols_for_width` returned 2 and the MODIFIED column NEVER APPEARED —
     # while the README and the CHANGELOG headline both read "NAME · SIZE · MODIFIED". One pane at the
     # same window is 374 px and shows all three. If this pair ever disagrees again, the headline is
@@ -3165,7 +3165,7 @@ fn t_preview(): i64 {
     #   solo:  panew = w - CRAB_PV_W - CRAB_PANE_GAP = w - 159; needs >= 144  =>  w >= 303
     assert_eq(crab_preview_fit(303, 1), 1, "303 px is the narrowest window that can hold the preview");
     assert_eq(crab_preview_fit(302, 1), 0, "...and one pixel narrower cannot, because a pane would lose SIZE");
-    assert_eq(crab_preview_fit(380, 1), 1, "the shipped default 380x220 CAN show the preview");
+    assert_eq(crab_preview_fit(380, 1), 1, "a window of 380x220 CAN show the preview");
     assert_eq(crab_preview_fit(2560, 1), 1, "a wide window certainly can");
     # ⚠ THE TOGGLE IS THE OPERATOR'S WANT AND IT OUTRANKS NOTHING. `want == 0` is off at any width.
     assert_eq(crab_preview_fit(2560, 0), 0, "a window wide enough still shows nothing unless asked");
@@ -5832,15 +5832,15 @@ fn t_gallery(): i64 {
     var cell1 = dh_grid_cell_at(gp, 1);
     assert_eq(dh_widget_kind(dh_widget_first_child(cell0)), CANVAS, "the cached image cell draws a CANVAS");
     # ⚠ 0.8.2: the reserved band is a LABEL rather than a BOX, so a refused cell can say WHY. The
-    # invariant these rows protect was never the widget KIND — it is that no CANVAS is drawn over a
+    # invariant these rows protect was never the widget KIND — it is that nothing is drawn from a
     # slot whose pixels were never written, and that the band keeps its height either way. Both are
     # asserted directly now, which is stronger than the kind check they replace.
-    assert_neq(dh_widget_kind(dh_widget_first_child(cell1)), CANVAS, "the .txt cell draws no canvas");
+    # ⭐ 0.14.0: what has no picture in it has the one of its kind, which is made of the name alone.
+    assert_eq(dh_widget_userdata(dh_widget_first_child(cell1)), 84 | (88 << 8), "the .txt cell has a page with TX on it");
     assert_eq(dh_widget_h(dh_widget_first_child(cell1)), CRAB_THUMB_H,
       "...and still reserves the band, so the grid does not reflow when a neighbour's picture lands");
-    # ⛔ A NON-IMAGE IS SILENT. It was never a candidate for a thumbnail, so "no decode" would be a
-    # refusal crab never made.
-    assert(t_streq(dh_widget_text(dh_widget_first_child(cell1)), ""), "...and says nothing, being no image");
+    # ⛔ AND NO REFUSAL. It was never a candidate for a thumbnail, so "no decode" would be one crab never made.
+    assert_eq(dh_widget_text(dh_widget_first_child(cell1)), 0, "...and says nothing, being no image");
     assert_eq(dh_widget_h(dh_widget_first_child(cell0)), CRAB_THUMB_H, "the canvas is the thumbnail's height");
     # ⛔ AND A CACHED-BUT-REFUSED IMAGE DRAWS NO CANVAS. Its slot exists and its pixels were never
     # written; a canvas over it would paint the previous occupant of that slot.
@@ -6340,7 +6340,7 @@ fn t_view_menu(): i64 {
     assert_eq(crab_menu_enabled(CRAB_MI_SIDEBAR, 5, 0, 3), 1, "...and with a marked set, which greys Rename");
     assert_eq(crab_menu_enabled(CRAB_MI_RENAME, 5, 0, 3), 0, "  (control: Rename IS greyed by a marked set)");
     assert_eq(crab_mb_item_first(CRAB_MB_VIEW, 0, 0, 0), 0, "View opens onto its first item even on an empty pane");
-    # ---- the drop fits at the shipped window ------------------------------------------------
+    # ---- the drop fits at 380x220 ---------------------------------------------------------
     assert_eq(crab_mb_drop_fit(380, CRAB_MB_VIEW), 1, "View's drop-down opens under its own cell at 380 px");
     assert_eq(crab_mb_drop_fit(crab_mb_cell_x(CRAB_MB_VIEW) + CRAB_MENU_W + CRAB_MENU_MARGIN - 1, CRAB_MB_VIEW), 0,
       "...and one pixel narrower than its rule, it does not");
@@ -6929,7 +6929,7 @@ fn t_pointer_routes(): i64 {
     # 380x220: 220 minus the bar's 22, minus the status line's 22, minus the placer's margin leaves
     # 170 px, and a menu row is 26 — **six rows**. The roadmap recorded an 11-to-17 row `Go` being
     # clamped and flipped over both the bar and the status line; seventeen rows want 442 px.
-    assert_eq(crab_mb_drop_rows(220), 6, "⛔ SIX ROWS FIT AT THE SHIPPED HEIGHT — not eleven, not seventeen");
+    assert_eq(crab_mb_drop_rows(220), 6, "⛔ SIX ROWS FIT AT 220 PX — not eleven, not seventeen");
     assert_eq(crab_mb_drop_rows(768), (768 - CRAB_MB_H - CRAB_STATUS_H - CRAB_MENU_MARGIN) / CRAB_MENU_ROW_H,
       "a canvas-sized window fits the whole model");
     assert(crab_mb_drop_rows(768) > 17, "...comfortably more than the longest model");
@@ -7668,7 +7668,7 @@ fn t_switcher(): i64 {
     # 40 px of strip + CRAB_COL_NAME_MIN (90 px = 10 characters) of path = 130.
     assert_eq(crab_switcher_fit(CRAB_SW_W + crab_col_name_min()), 1, "exactly at the floor, the strip fits");
     assert_eq(crab_switcher_fit(CRAB_SW_W + crab_col_name_min() - 1), 0, "...and one pixel under, it does not");
-    assert_eq(crab_switcher_fit(372), 1, "a solo pane at the shipped 380x220 default has room");
+    assert_eq(crab_switcher_fit(372), 1, "a solo pane at 380x220 has room");
     assert_eq(crab_switcher_fit(0), 0, "a zero-width pane refuses");
     # ⚠ The strip is exactly two cells wide — if that ever drifts, the fit rule is reasoning about
     # a width the widget does not have.
@@ -7687,7 +7687,7 @@ fn t_switcher(): i64 {
     t_entry(rb, 0, "etc", 1);
 
     # ---- SOLO + room: the strip is built, and dhancha paints the highlight ----------------------
-    # ⛔ 380 px is BELOW crab_two_panes_fit's 600, so this is the shipped default's layout — the
+    # ⛔ 380 px is BELOW crab_two_panes_fit's 600, so this is the small window's layout — the
     # case that has no other signal of which pane is showing.
     var ssurf = dh_surface_new(380, 220);
     crab_rs_reset(rs);
