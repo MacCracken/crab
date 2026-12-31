@@ -24,16 +24,16 @@
 
 ## Version
 
-**`VERSION` reads `0.13.0`** and the CHANGELOG header agrees, 2026-12-31. The commit, the tag and the push are the
+**`VERSION` reads `0.14.0`** and the CHANGELOG header agrees, 2026-12-31. The commit, the tag and the push are the
 operator's: re-run `git describe --tags` and `git log --oneline -3` before restating this.
 
-⭐ **Built and not cut: 0.14.0, the window as the canvas draws it** (CHANGELOG, Unreleased). crab opens at **940x520** (`CRAB_WIN_W`/`_H`, `src/window.cyr`)
+**0.14.0 contents — the window as the canvas draws it.** crab opens at **940x520** (`CRAB_WIN_W`/`_H`, `src/window.cyr`)
 with the sidebar open. `crab_pane_head` makes a pane's header: a line of accent along its top, the path from `~`, how many entries. `src/status.cyr` counts
 for the status line, and `crab_volumes_again` asks what is free after a write, on the idle tick. `src/pictures.cyr` draws a folder, or a page with two
 letters, before a name.
 Host **400,128 B**, agnos **667,728 B** under DCE. **99 / 0** (`tests/status.tcyr`, new)**, 789, 2499, 121, 193, 330, 133 and 169 / 0**, render_test **78**. Seen
 on agnos 1.59.1 in QEMU at the size it opens at: marks, a copy, and the free space that followed it. ⚠ Not on iron.
-⚠ **Four harnesses in agnos assume the old window of 380x220** (`crab-button`, `crab-door`, `crab-drop`, `crab-pointer`), and press beside things now.
+⚠ **Harnesses in agnos that are older than this release aim at the old window of 380x220** (`crab-button`, `crab-door`, `crab-drop`, `crab-pointer`).
 
 **0.13.0 contents — the tree of folders and the toolbar, as the canvas draws them.**
 ⭐ **The tree.** A place opens in the sidebar and shows the folders in it, and so on down; a click on a name, or Enter, sends the
@@ -1641,8 +1641,8 @@ _None — top-level application._
 ## Next
 
 ⭐ **As of 2026-12-31 the order is [the roadmap's ladder](roadmap.md#the-ladder-to-10)**, which holds open work only: 0.15.0 one pane at a time, 0.16.0 looking at
-files, 0.17.0 working on files, 0.18.0 the index (M7), 0.19.0 asking (M8). ✅ 0.14.0 is built and waits for its cut.
-0. ✅ **`0.13.0 · The tree and the toolbar`**. ✅ `0.12.2 · The desktop's colours` before it. ✅ `0.12.1 · One window library` before it. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
+files, 0.17.0 working on files, 0.18.0 the index (M7), 0.19.0 asking (M8).
+0. ✅ **`0.14.0 · The window as it is drawn`**, this one. ✅ `0.13.0 · The tree and the toolbar` before it. ✅ `0.12.2 · The desktop's colours` before it. ✅ `0.12.1 · One window library` before it. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
    directory be repositioned. ✅ `0.11.4 · Whole
    names` before it.
    ✅ `0.11.3 · dhancha 0.12.0` before it.

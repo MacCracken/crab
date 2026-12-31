@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — 0.14.0 — the window as the canvas draws it
+## [0.14.0] — 2026-12-31 — the window as the canvas draws it
 
 ### What an operator sees
 

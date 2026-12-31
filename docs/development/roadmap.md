@@ -54,7 +54,6 @@ Compared 2026-12-31 by rendering both. ⚠ An entry leaves this table when it sh
 ## The ladder to 1.0
 
 > ⛔ **The order is the commitment and the number is not.** Numbers have moved four times. Derive the number again at each cut, from what is in it.
-> ✅ 0.14.0, *the window as it is drawn*, is built and in the CHANGELOG under Unreleased. The cut is the operator's.
 
 | release | what somebody can newly do | blocked by |
 |---|---|---|

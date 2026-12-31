@@ -1,6 +1,6 @@
-# Handoff — **0.13.0: the tree of folders and the toolbar, as the canvas draws them. 0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
+# Handoff — **0.14.0: the window as the canvas draws it. 0.13.0: the tree of folders and the toolbar, as the canvas draws them. 0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-12-31. `VERSION` reads 0.13.0; 0.14.0 is built, and in the CHANGELOG under Unreleased.** To cut it: `VERSION`, and the header there.
+> ⭐⭐ **2026-12-31. `VERSION` reads 0.14.0 and the CHANGELOG header agrees.**
 >
 > ## 0.14.0 — the window as the canvas draws it
 >
@@ -8,7 +8,7 @@
 > - **A pane's header is never in the accent.** It is a column of a line and a row, made by `crab_pane_head`; `crab_keys_to` colours the line, which is the
 >   header's first child. What it says is `crab_head_label(which)`, or 0 when the field to find with is there.
 > - **crab opens at 940x520** (`CRAB_WIN_W`, `CRAB_WIN_H`) with the sidebar open. ⛔ More does not fit the 2 MB buffer that every agnos has.
->   ⚠ **`crab-button`, `crab-door`, `crab-drop` and `crab-pointer` in agnos's `scripts/harness` assume 380x220** and were not changed.
+>   ⚠ **`crab-button`, `crab-door`, `crab-drop` and `crab-pointer` in agnos's `scripts/harness` aim at 380x220** where they are older than this release.
 > - **The first child of a row can be its picture.** `crab_pane` decides that once for a pane (`pic`), for the rows and for the heading above them.
 > - **A folder's `/` is there only where it has no picture**: in the grid, and in a pane too narrow for one.
 > - **`crab_relist` makes the free space an old number** (`crab_vols_old`), and the idle tick asks again. ⛔ With `crab_volumes_again` and not with
