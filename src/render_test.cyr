@@ -574,6 +574,39 @@ fn main(): i64 {
     check(rt_band_has(fts, ty, ty + 22, dh_widget_x(stw), dh_widget_x(stw) + 16, dh_theme_mute()), 0);
     check(rt_band_has(fts, ty, ty + 22, dh_widget_x(stw) + 16, dh_widget_x(stw) + 32, dh_theme_mute()), 1);
     check(rt_band_has(fts, ty, ty + 22, dh_widget_x(stw) + 32, dh_widget_x(stw) + 60, dh_theme_ink()), 1);
+    # ⭐ THE BAR ABOVE THE PANES, of `src/toolbar.cyr`: what is drawn, and in which ink.
+    var tbsurf = dh_surface_new(1280, 400);
+    crab_rs_bar(rs, "/home", 1, 0);
+    crab_rs_pane(rs, 0, tbuf, 1, "/home/projects/cyrius", tz, tm, CRAB_PANE_OK, 0, 0, tsl);
+    crab_rs_view(rs, CRAB_VIEW_GRID);
+    var tbs = crab_render(tbsurf, 0, rs);
+    check(crab_toolbar_widget() != 0, 1);
+    var bink = dh_theme_ink();
+    # Back is there and forward is not: there is nowhere to go. A press on both is heard.
+    check(rt_band_has(tbs, 4, 30, 4, 30, bink), 1);
+    check(rt_band_has(tbs, 4, 30, 30, 56, bink), 0);
+    check(rt_band_has(tbs, 4, 30, 30, 56, dh_theme_faint()), 1);
+    check(rt_band_has(tbs, 4, 30, 56, 82, bink), 1);                      # up
+    check(crab_tool_hit(43, 17), CRAB_TL_FORWARD);
+    # The last step of the path is in the ink of a name, and the ones before it are not.
+    var bx = 90;
+    while ((crab_tool_hit(bx, 17) != CRAB_TL_STEP) && (bx < 700)) { bx = bx + 1; }
+    check(rt_band_has(tbs, 6, 28, bx, bx + 60, bink), 1);
+    check(rt_band_has(tbs, 6, 28, 91, bx - 2, bink), 0);
+    check(rt_band_has(tbs, 6, 28, 91, bx - 2, dh_theme_mute()), 1);
+    # The view that is on has the muted ground of a choice without the keys, and the others have none.
+    bx = 700;
+    while ((crab_tool_hit(bx, 17) != CRAB_TL_VIEW + CRAB_VIEW_GRID) && (bx < 1279)) { bx = bx + 1; }
+    check(sd_surface_pixel_at(tbs, bx + 2, 17), line);
+    check(sd_surface_pixel_at(tbs, bx - 4, 17), dh_theme_widget());
+    # The preview's button is a picture, on the ground of a choice when it is on.
+    check(sd_surface_pixel_at(tbs, 1280 - 4 - 13 + 4, 17), bink);
+    check(sd_surface_pixel_at(tbs, 1280 - 4 - 23, 17), dh_theme_widget());
+    crab_rs_preview(rs, 1);
+    tbs = crab_render(tbsurf, 0, rs);
+    check(sd_surface_pixel_at(tbs, 1280 - 4 - 23, 17), line);
+    crab_rs_preview(rs, 0);
+    crab_rs_view(rs, CRAB_VIEW_LIST);
     # ⛔ AND A FRAME WITH THE TREE COSTS THE GLOBAL HEAP 0 B, scrolled, opened and closed.
     var heap = alloc_used();
     var hf = 0;

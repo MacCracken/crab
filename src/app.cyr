@@ -17,6 +17,7 @@
 
 include "src/ui.cyr"
 include "src/window.cyr"
+include "src/find.cyr"
 
 fn crab_say(s): i64 { return syscall(SYS_WRITE, 1, s, strlen(s)); }
 
@@ -466,7 +467,7 @@ fn crab_positional(n, k): i64 {
 # discoverable only by being told. A file manager whose keys exist nowhere in writing is one an
 # operator has to be taught by a person.
 fn crab_help_text(): i64 {
-    return "crab — the sovereign Cyrius-native file manager for AGNOS\n\nusage: crab [LEFT] [RIGHT]\n  LEFT, RIGHT   absolute paths to open in the two panes (default /bin and /)\n\n  -h, --help    this text\n  -V, --version the version\n      --about   who Bueller is\n\nkeys:\n  arrows/hjkl   move · Enter descend or open · Backspace up\n  Space         mark · c copy · m move · r rename · n new folder · d delete\n  g             cycle list/grid/gallery · s cycle sort · p preview · b sidebar\n  u             refresh both panes · Tab sidebar focus · F10 menu bar\n  in the sidebar Right opens a folder · Left closes it · Enter goes there\n  Menu key      the context menu; right-click does the same\n\n⚠ Esc cancels a transfer or closes a popup. On the AGNOS desktop the compositor\n  owns Ctrl+Q (quit), Ctrl+Tab (switch windows) and Ctrl+F4-F10 (window ops).\n";
+    return "crab — the sovereign Cyrius-native file manager for AGNOS\n\nusage: crab [LEFT] [RIGHT]\n  LEFT, RIGHT   absolute paths to open in the two panes (default /bin and /)\n\n  -h, --help    this text\n  -V, --version the version\n      --about   who Bueller is\n\nkeys:\n  arrows/hjkl   move · Enter descend or open · Backspace up\n  Space         mark · c copy · m move · r rename · n new folder · d delete\n  g             cycle list/grid/columns/gallery · s cycle sort · p preview · b sidebar\n  u             refresh both panes · Tab sidebar focus · F10 menu bar\n  in the sidebar Right opens a folder · Left closes it · Enter goes there\n  [ ]           back and forward · / find by name below this folder · Esc ends it\n  Menu key      the context menu; right-click does the same\n\n⚠ Esc cancels a transfer or closes a popup. On the AGNOS desktop the compositor\n  owns Ctrl+Q (quit), Ctrl+Tab (switch windows) and Ctrl+F4-F10 (window ops).\n";
 }
 
 # @public — compose `crab X.Y.Z` in the line buffer; `crab_line_say` prints it. -> the buffer.
@@ -1494,6 +1495,14 @@ fn crab_places_build(dst, scr, statbuf): i64 {
     return n;
 }
 
+# @public — the path of the place called Home, or 0: what `~` stands for in the bar. ⚠ To be asked again when the places
+# were built again: it is in their buffer.
+fn crab_places_home(places, n): i64 {
+    if (n <= 0) { return 0; }
+    if (crab_streq_n(crab_place_label(places, n, 0), "Home", 5) == 0) { return 0; }
+    return crab_place_path(places, n, 0);
+}
+
 # Join `home`/`name` into `scr` and add it if it exists. -> the new count.
 fn crab_places_sub(dst, n, home, name, scr, statbuf): i64 {
     if (crab_fs_path(scr, home, name) < 0) { return n; }
@@ -1747,6 +1756,27 @@ fn crab_fs_path(dst, dir, name): i64 {
     var l = crab_cstr_len(dst, CRAB_PATH_MAX);
     if (l < 0) { return CRAB_FS_ETOOLONG; }
     return l;
+}
+
+# @public — as `crab_fs_path`, for what only LOOKS at a file: its picture, its size in pixels. Here `name` may be a path from
+# `dir`, as a find names its rows. ⛔ EACH PART OF IT IS CHECKED like a name, so none of them is `..` and it stays below
+# `dir`. ⛔ Never for a verb that writes: those take a name.
+fn crab_look_path(dst, dir, name): i64 {
+    var part[256];
+    var i = 0;
+    var n = 0;
+    while (i < CRAB_NAME_MAX) {
+        var ch = load8(name + i);
+        i = i + 1;
+        if ((ch != 0) && (ch != 47)) { store8(&part + n, ch); n = n + 1; continue; }
+        store8(&part + n, 0);
+        if (crab_name_ok(&part) == 0) { return CRAB_FS_EBADNAME; }
+        n = 0;
+        if (ch != 0) { continue; }
+        if (crab_join_n(dst, CRAB_PATH_MAX, dir, name) < 0) { return CRAB_FS_ETOOLONG; }
+        return crab_cstr_len(dst, CRAB_PATH_MAX);
+    }
+    return CRAB_FS_EBADNAME;
 }
 
 # @public — create directory `name` inside `dir`. -> CRAB_FS_OK or a CRAB_FS_* error.
@@ -2304,6 +2334,7 @@ fn crab_readdir_why(path): i64 {
 # "there are more entries than are shown" into "showing 1024 of 3891".
 fn crab_readdir_into(path, buf): i64 {
     var n = 0;
+    crab_find_listed(buf);                       # what was found in this pane is gone
     crab_dir_total = 0 - 1;
     crab_dir_err = 0;
     #ifdef CYRIUS_TARGET_AGNOS
@@ -2958,7 +2989,7 @@ fn crab_pv_step(dir, name, pathscr): i64 {
     # no slot, no syscall, no eviction of a real answer to record that a .c file is not a photo.
     if (crab_is_image(name) == 0) { return CRAB_PVD_NONE; }
     if (pathscr == 0) { return CRAB_PVD_NONE; }
-    if (crab_fs_path(pathscr, dir, name) < 0) { return CRAB_PVD_NONE; }
+    if (crab_look_path(pathscr, dir, name) < 0) { return CRAB_PVD_NONE; }
     # The cache answers first, INCLUDING a remembered refusal.
     var hit = crab_pvc_find(pathscr);
     if (hit >= 0) { return crab_pvc_state(hit); }
@@ -3054,7 +3085,7 @@ fn crab_pv_slot_for(dir, name, pathscr): i64 {
     if (name == 0) { return 0 - 1; }
     if (pathscr == 0) { return 0 - 1; }
     if (crab_is_image(name) == 0) { return 0 - 1; }
-    if (crab_fs_path(pathscr, dir, name) < 0) { return 0 - 1; }
+    if (crab_look_path(pathscr, dir, name) < 0) { return 0 - 1; }
     return crab_pvc_find(pathscr);
 }
 
@@ -3068,7 +3099,7 @@ fn crab_pv_state_for(dir, name, pathscr): i64 {
     if (crab_is_image(name) == 0) { return CRAB_PVD_NONE; }
     # ⚠ A path that cannot be joined will never be read, so it is not PENDING; the idle tick repainted
     # every tick waiting for it (P(-1) M17).
-    if (crab_fs_path(pathscr, dir, name) < 0) { return CRAB_PVD_NONE; }
+    if (crab_look_path(pathscr, dir, name) < 0) { return CRAB_PVD_NONE; }
     var slot = crab_pv_slot_for(dir, name, pathscr);
     if (slot < 0) { return CRAB_PVD_PENDING; }
     return crab_pvc_state(slot);
@@ -3284,7 +3315,7 @@ fn crab_gal_next(dir, buf, first, last, pathscr): i64 {
         # target's picture under the link's name.
         if (load8(rec + CRAB_REC_TYPE) == CRAB_KIND_FILE) {
             if (crab_is_image(rec) == 1) {
-                if (crab_fs_path(pathscr, dir, rec) >= 0) {
+                if (crab_look_path(pathscr, dir, rec) >= 0) {
                     var slot = crab_tc_find(pathscr);
                     if (slot < 0) { return i; }
                     if (crab_tc_state(slot) == CRAB_TH_NO_MEM) {
@@ -3356,7 +3387,7 @@ fn crab_thumb_slot_for(dir, name, pathscr): i64 {
     if (name == 0) { return 0 - 1; }
     if (pathscr == 0) { return 0 - 1; }
     if (crab_is_image(name) == 0) { return 0 - 1; }
-    if (crab_fs_path(pathscr, dir, name) < 0) { return 0 - 1; }
+    if (crab_look_path(pathscr, dir, name) < 0) { return 0 - 1; }
     return crab_tc_find(pathscr);
 }
 
@@ -3491,7 +3522,7 @@ fn crab_thumb_step(dir, name, pathscr): i64 {
     var key = crab_thumb_key_buf();
     if (key == 0) { crab_th_state = CRAB_TH_NONE; return crab_th_state; }
     if (pathscr == 0) { crab_th_state = CRAB_TH_NONE; return crab_th_state; }
-    if (crab_fs_path(pathscr, dir, name) < 0) { crab_th_state = CRAB_TH_NONE; return crab_th_state; }
+    if (crab_look_path(pathscr, dir, name) < 0) { crab_th_state = CRAB_TH_NONE; return crab_th_state; }
     # ⭐ THE CACHE ANSWERS FIRST — including a remembered REFUSAL: a file too big to decode is still too
     # big on the next idle tick, and re-deciding it every tick would be a spin that also re-reads the
     # file. ⛔ "Out of memory" is about the system and not the file, so it is asked again, in the same
@@ -5067,7 +5098,8 @@ var crab_ft_over = 0;                            # how many folders the last one
 # ⚠ THROUGH THE WALK'S READER, SO THE SUITE READS REAL FOLDERS TOO: `crab_readdir_into` lists nothing on Linux.
 # ⛔ A LINK TO A FOLDER IS NOT ONE HERE. A tree with links in it has no end: one that points at what it is in could be
 # opened for ever. In a pane it is there, and Enter goes through it.
-fn crab_ft_list(path): i64 {
+# `each` is called with the record of every entry, folder or not, or is 0: a find looks at them on the way.
+fn crab_ft_list(path, each): i64 {
     if (crab_ft_buf == 0) {
         var buf = alloc((CRAB_MAX_ENTRIES + CRAB_READDIR_BATCH) * CRAB_REC_SZ);
         crab_ft_raw = alloc(CRAB_READDIR_BATCH * CRAB_DIRENT_MIN);
@@ -5095,6 +5127,7 @@ fn crab_ft_list(path): i64 {
         while (i < end) {
             var rec = crab_ft_buf + i * CRAB_REC_SZ;
             i = i + 1;
+            if (each != 0) { fncall1(each, rec); }
             if (load8(rec + CRAB_REC_TYPE) != CRAB_KIND_DIR) { continue; }
             if (n == CRAB_MAX_ENTRIES) { crab_ft_over = crab_ft_over + 1; continue; }
             if (rec != crab_ft_buf + n * CRAB_REC_SZ) { memcpy(crab_ft_buf + n * CRAB_REC_SZ, rec, CRAB_REC_SZ); }
@@ -5109,7 +5142,7 @@ fn crab_ft_list(path): i64 {
 
 # @public — read folder `i`. -> how many folders are in it, or -1 when it cannot be read; the list is then as it was.
 fn crab_ft_read(ft, i): i64 {
-    var n = crab_ft_list(crab_ft_path(ft, i));
+    var n = crab_ft_list(crab_ft_path(ft, i), 0);
     if (n < 0) { return 0 - 1; }
     n = crab_ft_merge(ft, i, crab_ft_buf, n);
     if (crab_ft_over > 0) { store64(ft + CRAB_FT_CUT, 1); }

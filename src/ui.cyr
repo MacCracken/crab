@@ -7,6 +7,8 @@
 
 include "src/path.cyr"
 include "src/folders.cyr"
+include "src/history.cyr"
+include "src/toolbar.cyr"
 
 # ⭐⭐ EVERY PER-FRAME ALLOCATION IN THIS FILE GOES THROUGH `dh_falloc` (0.6.0-dev), NOT `alloc`.
 # `dh_falloc` draws from the arena `dh_frame_arena_set` installed and `dh_frame_begin` rewinds — so a
@@ -681,6 +683,40 @@ fn crab_cell_buf(name): i64 { return dh_falloc(crab_cell_cap(name)); }
 # disagreed about every byte >= 128 (CP437 through kashi, Latin-1 through rekha); since 0.10.4 both
 # read UTF-8, but a marker still has to be a character BOTH faces carry, and kashi's page is CP437.
 # `@` is also what `ls -F` has used for forty years.
+# 1 while the rows of a pane that shows what was found are built: a name there is a path from the pane's folder.
+var crab_rel_rows = 0;
+
+# A name as a pane shows it, in `chars` characters and with the mark of its kind; it lives as long as the frame.
+# ⭐ WHAT WAS FOUND SHOWS ITS NAME FIRST AND THEN ITS FOLDER, `state.md  docs/development`: a column cuts at the end, and
+# the name is what one looks for.
+fn crab_shown_name(rec, kind, chars): i64 {
+    var out = crab_cell_buf(rec);
+    var mk = crab_kind_mark(kind);
+    var leaf = 0;
+    var n = 0;
+    while ((n < CRAB_REC_TYPE) && (load8(rec + n) != 0)) {
+        if (load8(rec + n) == 47) { leaf = n + 1; }
+        n = n + 1;
+    }
+    if ((crab_rel_rows == 0) || (leaf == 0)) {
+        # ⚠ Room for the mark, whichever it is, is kept BEFORE the name is cut, so that a long folder name still reads as
+        # a folder (P(-1) C13).
+        if (mk != 0) { chars = chars - 1; }
+        n = crab_name_cell(out, rec, chars);
+        if (mk != 0) { store8(out + n, mk); store8(out + n + 1, 0); }
+        return out;
+    }
+    var all = dh_falloc(CRAB_NAME_MAX + 4);
+    var w = crab_strcpy_n(all, rec + leaf, CRAB_NAME_MAX);
+    if (mk != 0) { store8(all + w, mk); w = w + 1; }
+    store8(all + w, 32);
+    store8(all + w + 1, 32);
+    memcpy(all + w + 2, rec, leaf - 1);
+    store8(all + w + 1 + leaf, 0);
+    crab_name_cell(out, all, chars);
+    return out;
+}
+
 fn crab_kind_mark(kind): i64 {
     if (kind == CRAB_KIND_DIR) { return 47; }          # '/'
     if (kind == CRAB_KIND_LINK) { return 64; }         # '@'
@@ -707,13 +743,7 @@ fn crab_row(col, spec, ncols, namew, name, is_dir, size, mtime, marked): i64 {
 
     # NAME — the remainder column. A directory keeps its trailing '/', which is why the marker is
     # appended to the truncated text rather than being a column of its own.
-    var nm = crab_cell_buf(name);
-    var nchars = namew;
-    # ⚠ Room for the marker, whichever it is — see `crab_kind_mark`.
-    if (crab_kind_mark(is_dir) != 0) { nchars = nchars - 1; }
-    var used = crab_name_cell(nm, name, nchars);
-    var rmk = crab_kind_mark(is_dir);
-    if (rmk != 0) { store8(nm + used, rmk); store8(nm + used + 1, 0); }
+    var nm = crab_shown_name(name, is_dir, namew);
     dh_table_cell(row, spec, 0, nm);
 
     # SIZE — a directory has no meaningful byte size; its "size" is the entry, not its contents.
@@ -766,6 +796,8 @@ enum CrabPaneState {
     CRAB_PANE_GONE   = 2;    # -2: the path does not resolve
     CRAB_PANE_NOTDIR = 3;    # -4: it resolves, but it is a file
     CRAB_PANE_UNREAD = 4;    # -1 / -5 / anything else: bad pointer, not ext2, bad cursor, I/O
+    CRAB_PANE_LOOKING = 5;   # a find that has nothing yet
+    CRAB_PANE_NOTHING = 6;   # and one that found nothing
 }
 
 # @public — classify a finished listing. `err` is 0 or the kernel's negative code.
@@ -788,15 +820,7 @@ fn crab_grid_cell(g, rec, is_dir, marked): i64 {
     dh_widget_set_indent(cell, CRAB_STRIP);
     dh_widget_set_marked(cell, marked);
     var chars = crab_col_chars(crab_grid_cell_w());
-    var disp = crab_cell_buf(rec);
-    # ⚠ The trailing `/` marks a directory, as in the list. Its cell is reserved BEFORE the name is cut,
-    # so a long folder name still reads as a folder: `n` is bytes and `chars` characters, and comparing
-    # them dropped the mark from any name that filled the cell (P(-1) C13).
-    var gmk = crab_kind_mark(is_dir);
-    var gcap = chars;
-    if (gmk != 0) { gcap = chars - 1; }
-    var n = crab_name_cell(disp, rec, gcap);
-    if (gmk != 0) { store8(disp + n, gmk); store8(disp + n + 1, 0); }
+    var disp = crab_shown_name(rec, is_dir, chars);
     dh_widget_set_text(cell, disp);
     dh_grid_add(g, cell);
     return cell;
@@ -861,12 +885,7 @@ fn crab_gal_cell(g, dirpath, rec, is_dir, marked): i64 {
     dh_widget_set_pref(lab, 0, CRAB_GRID_CELL_H);
     dh_widget_set_flex(lab, 0);
     var chars = crab_col_chars(crab_gal_cell_w());
-    var disp = crab_cell_buf(rec);
-    var gmk = crab_kind_mark(is_dir);
-    var gcap = chars;
-    if (gmk != 0) { gcap = chars - 1; }
-    var n = crab_name_cell(disp, rec, gcap);
-    if (gmk != 0) { store8(disp + n, gmk); store8(disp + n + 1, 0); }
+    var disp = crab_shown_name(rec, is_dir, chars);
     dh_widget_set_text(lab, disp);
     dh_widget_add_child(cell, lab);
     dh_grid_add(g, cell);
@@ -892,6 +911,8 @@ fn crab_pane_state_label(state): i64 {
     if (state == CRAB_PANE_GONE)   { return "This folder no longer exists"; }
     if (state == CRAB_PANE_NOTDIR) { return "Not a folder"; }
     if (state == CRAB_PANE_UNREAD) { return "This folder could not be read"; }
+    if (state == CRAB_PANE_LOOKING) { return "Looking..."; }
+    if (state == CRAB_PANE_NOTHING) { return "Nothing here has that name"; }
     return "";
 }
 
@@ -1022,6 +1043,7 @@ var CRAB_PA_PANE    = 6;   # left on a pane — the 0.6.1 click: focus, select, 
 var CRAB_PA_MENU    = 7;   # right on a pane — open the context menu there
 var CRAB_PA_DOOR    = 8;   # left on the 🦀 door — reveal the menu row (0.9.1)
 var CRAB_PA_MARK    = 9;   # MIDDLE on a pane — mark the row under the pointer (0.9.5)
+var CRAB_PA_TOOL    = 10;  # left on a button, a step, the field or a view of the bar — `crab_tool_hit` says which
 
 # @public — decide what a press does from what each surface answered about the point.
 #   btn         the wire button number (`POINTER_BTN`'s `a`)
@@ -1033,6 +1055,7 @@ var CRAB_PA_MARK    = 9;   # MIDDLE on a pane — mark the row under the pointer
 #   sw_cell     `dh_list_index_at` on the A/B strip, or -1
 #   sb_row      `crab_sidebar_hit`, or -1
 #   pane_hit    `crab_hit` answered 1
+#   door_hit    1 on the door, 2 on something of the bar (`crab_tool_hit`), 0 on neither
 #
 # ⛔⛔ THE ORDER IS THE DESIGN, AND THE FIRST TWO LINES OF IT ARE NOT OBVIOUS. `dh_list_index_at`
 # is z-order BLIND — it tests one list's containment and nothing else — and `dh_place_at_point`
@@ -1092,8 +1115,9 @@ fn crab_pointer_action(btn, blocked, popup_open, popup_row, bar_shown, bar_cell,
     # the bar branch sees a click that is not on a bar cell and answers `DISMISS`. ⇒ **Open when
     # closed, close when open, from one hit test and no state of its own.** Placing it any higher
     # would make the door the only chrome that cannot be used to put the bar away.
+    # ⭐ AND SO DO THE THINGS OF THE BAR, which may be in a pane's header: a press on one of them is not one on the pane.
     if (door_hit != 0) {
-        if (btn == CRAB_BTN_LEFT) { return CRAB_PA_DOOR; }
+        if (btn == CRAB_BTN_LEFT) { if (door_hit == 2) { return CRAB_PA_TOOL; } return CRAB_PA_DOOR; }
         return CRAB_PA_NONE;
     }
     if (sw_cell >= 0) {
@@ -2967,13 +2991,14 @@ fn crab_col_ctx(parent, title, buf, count, sel): i64 {
 }
 
 # ⭐⭐ WHO HAS THE KEYS, ONCE PER FRAME AND LAST (0.12.2). Everything is built by now, and what stands on top takes them:
-# the panes or the sidebar, then the menu bar, an open menu, the field of the sheet, and a question above all.
+# the panes or the sidebar, then the field to find with, the menu bar, an open menu, the field of the sheet, and a question above all.
 # ⛔ UNTIL THEN AN OPEN MENU WAS DRAWN MUTED OVER A PANE IN THE ACCENT, the wrong way round.
 # `hdr` and `lst` are the driven pane's. Its header has the accent only while the keys really go to that pane, and with
 # it the ink that is read on the accent: the path was 1.27:1 on it in MUDRA dark. ⚠ Beside another pane it keeps a muted
 # header otherwise, because the verbs still act there; alone it needs none.
 # -> the widget that has the keys, or 0.
 fn crab_keys_to(hdr, lst, solo, status): i64 {
+    if (crab_findw != 0) { dh_focus_set(crab_findw); }
     if (crab_mblst != 0) { dh_focus_set(crab_mblst); }
     if (crab_mlst != 0) { dh_focus_set(crab_mlst); }
     if (crab_fieldw != 0) { dh_focus_set(crab_fieldw); }
@@ -2993,6 +3018,8 @@ fn crab_accent_on(w): i64 {
 # ⚠ `dh_list_add` pins each row's flex to 0 for us; flex rows would share the viewport instead of
 # overflowing it, and a list whose content exactly fills the viewport never scrolls.
 fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, state, solo, marks, view): i64 {
+    crab_rel_rows = (crab_fpane == which) && (crab_fquery != 0);
+    if (path == 0) { path = ""; }              # a pane that was not published: an empty header, not a fault
     var col = dh_widget_new(BOX);
     dh_widget_set_layout(col, BOX_V);
     dh_widget_set_pref(col, panew + CRAB_STRIP, 0);
@@ -3006,7 +3033,19 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
     # prefix it replaces, which costs 3 characters instead of 40 px. Two panes need neither.
     var wide = 0;
     if (solo != 0) { wide = crab_switcher_fit(panew); }
-    if (wide == 1) {
+    # ⭐ WITHOUT THE BAR ITS TWO THINGS OF THE CANVAS'S SMALL WINDOW ARE HERE: the end of the path, and a button to find
+    # with at the right, whose field takes the path's place.
+    var fq = 0;
+    var fedit = 0;
+    if (crab_fpane == which) { fq = crab_fquery; fedit = crab_fedit; }
+    var field = 0;
+    if (crab_tbar == 0) { if ((fedit == 1) || (fq != 0)) { field = 1; } }
+    var room = panew - 2 * CRAB_STRIP;
+    if (wide == 1) { room = room - CRAB_SW_W; if (crab_tbar == 0) { room = room - CRAB_TB_BTN; } }
+    var ptext = dh_falloc(CRAB_NAME_MAX + 64);
+    if (fq != 0) { crab_found_label(ptext, path, room); }
+    else { crab_path_tail(ptext, path, room); }
+    if ((wide == 1) || (field == 1)) {
         # ⛔ THE HEADER BECOMES A `BOX_H` AND KEEPS ITS OWN 28 px BAND. It is NOT a new root child:
         # at the shipped 220 px height every row is contended, and a strip added above the panes
         # would take one from the listing to say something the header can already say.
@@ -3016,12 +3055,16 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
         dh_widget_set_indent(hbox, CRAB_STRIP);
         dh_widget_set_pref(hbox, 0, 28);
         dh_widget_set_flex(hbox, 0);
-        crab_swlst = crab_switcher(hbox, which);
+        if (wide == 1) { crab_swlst = crab_switcher(hbox, which); }
         if (which == 1) { crab_rhdr = hbox; } else { crab_lhdr = hbox; }
-        var plab = dh_widget_new(LABEL);
-        dh_widget_set_flex(plab, 1);           # the path takes whatever the strip leaves
-        dh_widget_set_text(plab, path);
-        dh_widget_add_child(hbox, plab);
+        if (field == 1) { crab_hfind = crab_find_field(hbox, 0, fq, fedit); }
+        else {
+            var plab = dh_widget_new(LABEL);
+            dh_widget_set_flex(plab, 1);           # the path takes whatever the strip leaves
+            dh_widget_set_text(plab, ptext);
+            dh_widget_add_child(hbox, plab);
+            if (crab_tbar == 0) { crab_hfind = crab_tool(hbox, CRAB_TL_FIND, 1); }
+        }
         dh_widget_add_child(col, hbox);
     } else {
         var hdr = dh_widget_new(LABEL);
@@ -3030,10 +3073,10 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
         dh_widget_set_pref(hdr, 0, 28);
         # ⚠ `dh_falloc`, not `alloc`: `dh_widget_set_text` stores the pointer without copying, so
         # this string must live exactly as long as the widget does — one frame.
-        var htext = path;
+        var htext = ptext;
         if (solo != 0) {
             var hb = dh_falloc(CRAB_PATH_MAX + 4);
-            crab_pane_label(hb, CRAB_PATH_MAX + 4, which, path);
+            crab_pane_label(hb, CRAB_PATH_MAX + 4, which, ptext);
             htext = hb;
         }
         dh_widget_set_text(hdr, htext);
@@ -3151,6 +3194,23 @@ fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, s
     dh_widget_add_child(col, lst);
     dh_widget_add_child(root, col);
     return lst;
+}
+
+# The find of the frame, for the two headers: the pane that shows it or -1, what it looked for or 0, whether that is being
+# typed, how many it found, and whether it still looks. Set in `crab_render`.
+var crab_fpane = 0 - 1;
+var crab_fquery = 0;
+var crab_fedit = 0;
+var crab_ffound = 0;
+var crab_flooking = 0;
+
+# What the header of such a pane says, at `dst`: `12 found in …/cyrius`, or `12 so far in …`.
+fn crab_found_label(dst, path, px): i64 {
+    var n = crab_u2s(dst, crab_ffound);
+    var what = " found in ";
+    if (crab_flooking == 1) { what = " so far in "; }
+    n = n + crab_strcpy_n(dst + n, what, 32);
+    return crab_path_tail(dst + n, path, px - crab_text_w(dst));
 }
 
 # Build the status-line text (returned as a cstring) for the active pane's selected
@@ -3355,11 +3415,13 @@ fn crab_status_str(buf, sel, sizes, mtimes, count): i64 {
     var out = dh_falloc(96);    # ⛔ the status LABEL points at this — same lifetime
     if (count <= 0) { store8(out, 32); store8(out + 1, 0); return out; }
     var rec = buf + sel * CRAB_REC_SZ;
+    var name = rec;
+    if (crab_rel_rows == 1) { name = crab_shown_name(rec, CRAB_KIND_FILE, CRAB_REC_TYPE); }
     var w = 0;
-    var k = 0; var ch = load8(rec + k);                 # name (<= 40)
-    while ((ch != 0) && (k < 40)) { store8(out + w, ch); w = w + 1; k = k + 1; ch = load8(rec + k); }
+    var k = 0; var ch = load8(name + k);                # name (<= 40)
+    while ((ch != 0) && (k < 40)) { store8(out + w, ch); w = w + 1; k = k + 1; ch = load8(name + k); }
     # ⚠ A cut must not leave half a character for the draw to show as a raw cell.
-    if (ch != 0) { while ((k > 0) && ((load8(rec + k) & 0xC0) == 0x80)) { k = k - 1; w = w - 1; } }
+    if (ch != 0) { while ((k > 0) && ((load8(name + k) & 0xC0) == 0x80)) { k = k - 1; w = w - 1; } }
     store8(out + w, 32); w = w + 1; store8(out + w, 32); w = w + 1;
     if (load8(rec + CRAB_REC_TYPE) == 1) {              # directory -> "<dir>"
         var dtag = "<dir>"; var t = 0;
@@ -4780,8 +4842,7 @@ fn crab_preview(parent, h, buf, sel, sizes, mtimes, count, imgw, imgh, dstate, t
     var isdir = load8(rec + CRAB_REC_TYPE);
     # ⚠ TRUNCATED TO THE COLUMN, with the same "~" marker the pane rows use — a name clipped without
     # a marker is a name the operator will retype wrongly.
-    var nb = crab_cell_buf(rec);
-    crab_name_cell(nb, rec, crab_col_chars(crab_pv_w()));
+    var nb = crab_shown_name(rec, CRAB_KIND_FILE, crab_col_chars(crab_pv_w()));
     crab_pv_field(col, "NAME", nb);
     crab_pv_field(col, "KIND", crab_kind_str(rec, isdir));
     if (isdir == 1) {
@@ -5292,7 +5353,18 @@ enum CrabRs {
     # through a second setter, so the arity check catches any publish site that was missed — the
     # rule `crab_rs_sidebar` records. ⚠ 424 / 8 = 53 exactly; `crab_rs_reset` loops by 8.
     CRAB_RS_PVDSTATE = 416;
-    CRAB_RS_SZ       = 424;
+    # The bar: the folder that `~` stands for or 0, and whether the active pane has somewhere to go back and forward to.
+    CRAB_RS_HOME     = 424;
+    CRAB_RS_BACK     = 432;
+    CRAB_RS_FWD      = 440;
+    # The find: its pane or -1, what it looks for or 0, whether that is being typed, how many it found, and whether it
+    # still looks. ⚠ The pane is set while one types too, when nothing was looked for yet.
+    CRAB_RS_FPANE    = 448;
+    CRAB_RS_FQUERY   = 456;
+    CRAB_RS_FEDIT    = 464;
+    CRAB_RS_FFOUND   = 472;
+    CRAB_RS_FLOOKING = 480;
+    CRAB_RS_SZ       = 488;
 }
 
 var crab_rs_rec = 0;
@@ -5334,6 +5406,7 @@ fn crab_rs_reset(rs): i64 {
     # a SIBLING, which is the one thing the context column exists to get right. `crab_cols_here`
     # answers -1 whenever the parent genuinely does not contain us, and that answer has to survive.
     store64(rs + CRAB_RS_CSEL, 0 - 1);
+    store64(rs + CRAB_RS_FPANE, 0 - 1);
     return 0;
 }
 
@@ -5438,6 +5511,26 @@ fn crab_rs_sidebar(rs, want, places, n, vols, voln, ft, focuswant): i64 {
     # ⚠ EXTENDED RATHER THAN JOINED BY A SECOND SETTER, which a call site can forget.
     store64(rs + CRAB_RS_FOLDERS, ft);
     store64(rs + CRAB_RS_SBFOCUS, focuswant);
+    return 1;
+}
+
+# @public — what the bar above the panes needs besides the active pane's path, the view and the preview.
+fn crab_rs_bar(rs, home, back, fwd): i64 {
+    if (rs == 0) { return 0; }
+    store64(rs + CRAB_RS_HOME, home);
+    store64(rs + CRAB_RS_BACK, back);
+    store64(rs + CRAB_RS_FWD, fwd);
+    return 1;
+}
+
+# @public — the find: `pane` -1 for none.
+fn crab_rs_find(rs, pane, query, edit, found, looking): i64 {
+    if (rs == 0) { return 0; }
+    store64(rs + CRAB_RS_FPANE, pane);
+    store64(rs + CRAB_RS_FQUERY, query);
+    store64(rs + CRAB_RS_FEDIT, edit);
+    store64(rs + CRAB_RS_FFOUND, found);
+    store64(rs + CRAB_RS_FLOOKING, looking);
     return 1;
 }
 
@@ -5602,7 +5695,9 @@ fn crab_render(surf, font, rs): i64 {
     var mbh = 0;
     if (mbsel >= 0) { mbh = CRAB_MB_H; }
     # ⚠ At least 1: a pref of exactly 0 means "measure the content", which threw the status row off screen.
-    var panesh = h - 24 - trayh - mbh;                     # status line + tray + the menu bar
+    # ⭐ THE BAR (the canvas's toolbar) IS THERE WHENEVER IT FITS, and takes its height off the panes like the others.
+    var tbon = crab_bar_fit(w, h - mbh - trayh);
+    var panesh = h - 24 - trayh - mbh - tbon * CRAB_TB_H;  # status line + tray + the menu bar + the bar
     if (panesh < 1) { panesh = 1; }
     dh_widget_set_pref(panes, 0, panesh);
     # ⛔ CLEARED BEFORE THE PANES ARE BUILT, not after. A stale strip pointer from the previous frame
@@ -5611,6 +5706,31 @@ fn crab_render(surf, font, rs): i64 {
     crab_swlst = 0;
     crab_lhdr = 0;
     crab_rhdr = 0;
+    crab_tbar = 0;
+    crab_hfind = 0;
+    crab_findw = 0;
+    crab_fpane = load64(rs + CRAB_RS_FPANE);
+    crab_fquery = load64(rs + CRAB_RS_FQUERY);
+    crab_fedit = load64(rs + CRAB_RS_FEDIT);
+    crab_ffound = load64(rs + CRAB_RS_FFOUND);
+    crab_flooking = load64(rs + CRAB_RS_FLOOKING);
+    # ⛔ BEFORE THE PANES: their headers have the field when there is no bar. ⚠ Built into nothing yet: it goes above the
+    # panes and below the menu bar, which is made later.
+    var tbox = dh_widget_new(BOX);
+    dh_widget_set_layout(tbox, BOX_V);
+    dh_widget_set_flex(tbox, 0);
+    dh_widget_set_pref(tbox, 0, tbon * CRAB_TB_H);
+    if (tbon == 1) {
+        var tpath = lpath;
+        if (active_pane == 1) { tpath = rpath; }
+        if (tpath == 0) { tpath = ""; }
+        # ⚠ A find belongs to its pane: the field shows it while that is the one that is driven.
+        var tq = 0;
+        var tedit = 0;
+        if (crab_fpane == active_pane) { tq = crab_fquery; tedit = crab_fedit; }
+        crab_toolbar(tbox, w, tpath, load64(rs + CRAB_RS_HOME), load64(rs + CRAB_RS_BACK), load64(rs + CRAB_RS_FWD),
+          pvview, pvwant, tq, tedit);
+    }
     crab_sbcol = 0;
     crab_sbtree = 0;
     crab_sbvols = 0;
@@ -5726,7 +5846,7 @@ fn crab_render(surf, font, rs): i64 {
     # them. ⚠ It is a sibling of the panes rather than a child of one: it describes the ACTIVE
     # pane's selection and the active pane changes, so parenting it to a pane would make it move.
     if (pvon == 1) {
-        crab_preview(panes, h - 24 - trayh, abuf, asel, asz, amt, acnt, pvw, pvh, pvdstate,
+        crab_preview(panes, panesh, abuf, asel, asz, amt, acnt, pvw, pvh, pvdstate,
           pvthumb, pvtstate, pvcam, pvshot);
     }
     # ⛔ THE BAR IS ADDED BEFORE THE PANES, so it is the first child of `content` and sits at the top
@@ -5738,6 +5858,7 @@ fn crab_render(surf, font, rs): i64 {
     # drawn is a popup with no owner and no way to dismiss it — the same rule F10's collapse states.
     var mbfit = crab_menubar_sel(w, mbsel);
     if (mbfit >= 0) { crab_mblst = crab_menubar(content, mbfit); }
+    if (tbon == 1) { dh_widget_add_child(content, tbox); }
     dh_widget_add_child(content, panes);
     # ⭐ THE TRAY, built between the panes and the status line so it reads as belonging to neither.
     # ⚠ `content`, not `root` — the flow lives there now; only the overlay layer sits on the root.
@@ -5759,7 +5880,10 @@ fn crab_render(surf, font, rs): i64 {
     # refusal, that is the only thing the status line may say — showing the selected file's size
     # underneath a pending confirmation is how the wrong key gets pressed.
     if (crab_notice != 0) { dh_widget_set_text(status, crab_notice); }
-    else { dh_widget_set_text(status, crab_status_str(abuf, asel, asz, amt, acnt)); }
+    else {
+        crab_rel_rows = (crab_fpane == active_pane) && (crab_fquery != 0);
+        dh_widget_set_text(status, crab_status_str(abuf, asel, asz, amt, acnt));
+    }
     dh_widget_add_child(statusrow, status);
     dh_widget_add_child(content, statusrow);
 

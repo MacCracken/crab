@@ -216,6 +216,20 @@ fn main(): i64 {
     var folders = crab_folders();
     if (folders == 0) { crab_say("crab: folder list alloc failed\n"); return 1; }
     crab_ft_merge(folders, 0 - 1, places, placen);
+    # ⭐ THE BAR'S STATE: where each pane has been, whether one types into the field, and what the row the cursor comes to
+    # after a move is called. The find itself is `src/find.cyr`'s.
+    var hist_l = crab_hist_new();
+    var hist_r = crab_hist_new();
+    var tl_path = alloc(CRAB_PATH_MAX);          # where a step or a found row sends the pane
+    var go_leaf = alloc(CRAB_NAME_MAX);
+    var go_from = alloc(CRAB_PATH_MAX);
+    if ((hist_l == 0) || (hist_r == 0) || (tl_path == 0) || (go_leaf == 0) || (go_from == 0)) {
+        crab_say("crab: history alloc failed\n");
+        return 1;
+    }
+    store8(go_leaf, 0);
+    var find_edit = 0;
+    var home = crab_places_home(places, placen);
     # ⭐ THE VIEW MODE (M5). ⚠ ONE MODE FOR BOTH PANES, like the sort order — a view is a property of
     # how the operator is reading, and two panes in different modes is a display they would have to
     # remember having toggled.
@@ -278,6 +292,7 @@ fn main(): i64 {
     crab_cols_sync(rs, view_mode, active_pane, lpath, rpath, pathscr, statbuf);
     crab_rs_sidebar(rs, sb_open, places, placen, vols, voln, folders, sb_focus);
     crab_rs_menubar(rs, mb_sel, mb_drop, mb_item);
+    crab_rs_bar(rs, home, 0, 0);
     # ⭐⭐ NOTHING IS READ HERE ANY MORE (0.9.4). This used to be an open/read/close of up to 64 KiB
     # on the SELECTION path — the arrow key's own frame — which is exactly what M3 *#03* restructured
     # the whole listing to remove, for a smaller saving than this. `crab_pv_publish` is a lookup in a
@@ -436,6 +451,9 @@ fn main(): i64 {
             # destination — no key means *"go to /home"* — and inventing one would make the menu a
             # second implementation of navigation, which is the rule every other bar menu keeps.
             var synth_goto = 0;
+            var synth_view = 0 - 1;              # a view of the bar was pressed
+            var find_run = 0;                    # look for what is in the field
+            var find_end = 0;                    # back to the folder
             # ⛔⛔ THE COMPOSITOR CLOSED OUR WINDOW — EXIT, do not keep drawing into a surface nobody
             # composites. Before this, aethersafha's F4 removed the window from its own list and said
             # nothing, so crab carried on forever: on the 2026-08-08 iron burn the process was left
@@ -641,6 +659,8 @@ fn main(): i64 {
                     # ⭐ THE DOOR'S HIT IS ASKED OF THE LAID-OUT WIDGET (0.9.1), like every other
                     # chrome hit here — see `crab_door_hit`.
                     var doorh = crab_door_hit(ptr_x, ptr_y);
+                    var tool = crab_tool_hit(ptr_x, ptr_y);
+                    if (tool != CRAB_TL_NONE) { doorh = 2; }
                     var pact = crab_pointer_action(pbtn, blocked, popup_open, popup_row, bar_shown,
                       bar_cell, sw_cell, sbi, phit, doorh);
                     # ⛔ EVERY ARM BUT THE PANE CLICK CONSUMES THE DOUBLE-CLICK PAIR. The sidebar arm
@@ -649,6 +669,31 @@ fn main(): i64 {
                     # sat at that index in a directory the first click never saw. One line, above
                     # every arm, so a route added later cannot omit it.
                     if (pact != CRAB_PA_PANE) { last_pane = 0 - 1; last_row = 0 - 1; }
+                    # ⚠ A press beside the field is out of it, as in every program; what was found stays.
+                    if ((find_edit == 1) && (blocked == 0) && (tool != CRAB_TL_FIND)) {
+                        find_edit = 0;
+                        if (crab_find_state() == CRAB_FD_OFF) { ev_frame = CRAB_FRAME_HARD; }
+                    }
+                    # ⭐ THE BAR. A press on a thing that has a key IS that key; a view and a step have none of their own.
+                    if (pact == CRAB_PA_TOOL) {
+                        # ⛔ The keys go to the panes, as after a pick from a menu: the sidebar would eat them.
+                        sb_focus = 0;
+                        synth_u = crab_tool_key(tool);
+                        if (tool >= CRAB_TL_STEP) {
+                            var tlat = lpath;
+                            if (active_pane == 1) { tlat = rpath; }
+                            if (tool == CRAB_TL_STEP) {
+                                if (crab_find_on(active_pane) == 1) { find_end = 1; }
+                                else { crab_set_notice("the pane is there already"); }
+                            }
+                            elif (crab_step_path(tl_path, tlat, tool - CRAB_TL_STEP) == 1) { synth_goto = tl_path; }
+                        }
+                        elif (tool >= CRAB_TL_VIEW) { synth_view = tool - CRAB_TL_VIEW; }
+                        crab_line_reset();
+                        crab_line_s("crab: tool ");
+                        crab_line_u(tool);
+                        crab_line_say();
+                    }
                     # ⭐ A PRESS THAT DID NOTHING SAYS SO, WITH ITS BUTTON NUMBER. Until 0.9.5 the only
                     # way to tell "the button never reached crab" from "it reached crab and no surface
                     # wanted it" was to have neither line — indistinguishable from a lost event, which
@@ -833,30 +878,9 @@ fn main(): i64 {
                             # ⭐ NAVIGATE THE ACTIVE PANE, not a fixed one. The sidebar is a
                             # destination list; which pane goes there is the operator's existing
                             # focus, the same rule every other navigation key follows.
-                            # ⚠ `crab_relist` reports the count and leaves the error on the notice
-                            # channel, so an unreadable place says so instead of blanking the pane.
-                            # ⚠ `crab_goto` OWNS adopt-relist-clear (0.8.3). It was written out here
-                            # twice, and the keyboard route below would have made four copies of a
-                            # move whose three steps must not come apart: marks are INDEX-based, so
-                            # a mark that outlives its listing points at whatever now occupies that
-                            # index. ⛔ Guard `n >= 0` before assigning — a -1 count reaches
-                            # `crab_maxsel` and every verb arm as a live entry count.
-                            if (active_pane == 0) {
-                                var gn0 = crab_goto(pp, lpath, lbuf, lsizes, lmtimes, lmarks, pathscr, statbuf);
-                                if (gn0 >= 0) {
-                                    ln = gn0;
-                                    lstate = crab_pane_state(ln, crab_listing_err());
-                                    sel_l = 0;
-                                } else { crab_set_notice("crab cannot go there"); }
-                            } else {
-                                var gn1 = crab_goto(pp, rpath, rbuf, rsizes, rmtimes, rmarks, pathscr, statbuf);
-                                if (gn1 >= 0) {
-                                    rn = gn1;
-                                    rstate = crab_pane_state(rn, crab_listing_err());
-                                    sel_r = 0;
-                                } else { crab_set_notice("crab cannot go there"); }
-                            }
-                            crab_say("crab: place "); crab_say(pp); crab_say("\n");
+                            # ⚠ FILED, like the sidebar's Enter: `synth_goto` is the one navigator.
+                            crab_strcpy_n(tl_path, pp, CRAB_PATH_MAX);
+                            synth_goto = tl_path;
                         }
                     }
                     # ⚠ Nested rather than `else if`, which cyrius does not have.
@@ -879,7 +903,9 @@ fn main(): i64 {
                                 if (hp == 0) { if (hr < ln) { sel_l = hr; } }
                                 if (hp == 1) { if (hr < rn) { sel_r = hr; } }
                                 if (crab_is_double(last_pane, last_row, last_ms, hp, hr, now) == 1) {
-                                    if (hp == 0) {
+                                    # ⭐ On what was found it is Enter: to where that is.
+                                    if (crab_find_on(hp) == 1) { synth_u = 0x28; }
+                                    elif (hp == 0) {
                                         var dl = crab_descend(lpath, lbuf, sel_l, ln, namescr, pathscr, lsizes, lmtimes, statbuf);
                                         if (dl >= 0) {
                                             ln = dl;
@@ -889,7 +915,7 @@ fn main(): i64 {
                                             crab_log_cd(lpath);
                                         }
                                     }
-                                    if (hp == 1) {
+                                    if ((hp == 1) && (crab_find_on(hp) == 0)) {
                                         var dr = crab_descend(rpath, rbuf, sel_r, rn, namescr, pathscr, rsizes, rmtimes, statbuf);
                                         if (dr >= 0) {
                                             rn = dr;
@@ -923,7 +949,9 @@ fn main(): i64 {
                             drag_row = 0 - 1;
                             dragging = 0;
                             store8(drag_name, 0);
-                            if (hr >= 0) {
+                            # ⛔ WHAT WAS FOUND IS NOT DRAGGED: a drop moves a file, and none of the verbs that do
+                            # that take a path from here (`src/find.cyr`).
+                            if ((hr >= 0) && (crab_find_on(hp) == 0)) {
                                 drag_pane = hp;
                                 drag_row = hr;
                                 drag_x = ptr_x;
@@ -1095,6 +1123,8 @@ fn main(): i64 {
             # consumed by the same pass that consumes one made with Enter — "two roads in, one table",
             # now with a second table.
             if (synth_goto != 0) { kdisp = 1; }
+            if (synth_view >= 0) { kdisp = 1; }
+            if (find_end == 1) { kdisp = 1; }
             if (kdisp == 1) {
                 var u = synth_u;
                 var kacts = 1;
@@ -1145,6 +1175,18 @@ fn main(): i64 {
                     var misdir2 = 0;
                     if (mcnt2 > 0) { misdir2 = load8(mbufp + mselp * CRAB_REC_SZ + CRAB_REC_TYPE); }
                     var mmark2 = crab_mark_count(mmkp, mcnt2);
+                    # ⭐ THE FIELD TO FIND WITH TAKES EVERY KEY TOO, and each letter looks again. ⛔ But not from a question:
+                    # a copy that waits for an answer has them first.
+                    if ((find_edit == 1) && (crab_op_waiting() == 0) && (u != 0)) {
+                        var fek = crab_find_edit_key(u);
+                        if (fek == CRAB_FK_END) { find_edit = 0; find_end = 1; }
+                        if (fek == CRAB_FK_KEEP) {
+                            find_edit = 0;
+                            if (crab_find_state() == CRAB_FD_OFF) { crab_set_notice("nothing to look for"); }
+                        }
+                        if (fek == CRAB_FK_TYPE) { find_run = crab_find_type(u, crab_shift_held()); }
+                        u = 0;
+                    }
                     # ⭐⭐ THE EDIT FIELD TAKES EVERY KEY WHILE IT IS OPEN, and returns before any binding
                     # below sees one. ⛔ A field that let `d` through would delete the file being renamed.
                     # Same shape as the delete confirmation one layer up: a modal surface owns the keyboard
@@ -1539,6 +1581,46 @@ fn main(): i64 {
                                     u = 0;
                                 }
                             }
+                            # ⭐ WHAT WAS FOUND HAS KEYS OF ITS OWN: Enter goes to where the row is, Esc and Backspace
+                            # back to the folder, and every verb that changes a file is refused out loud.
+                            if ((crab_op_waiting() == 0) && (u != 0) && (crab_find_on(active_pane) == 1)) {
+                                var fk = crab_find_key(u, crab_op_active());
+                                if (fk == CRAB_FK_END) { find_end = 1; }
+                                if (fk == CRAB_FK_EAT) { crab_set_notice("go there first (Enter), or Esc to end"); }
+                                if (fk == CRAB_FK_GO) {
+                                    var gbuf = lbuf; var gsel2 = sel_l; var gcnt = ln;
+                                    if (active_pane == 1) { gbuf = rbuf; gsel2 = sel_r; gcnt = rn; }
+                                    if (gcnt <= 0) { crab_set_notice("nothing to go to"); }
+                                    elif (crab_find_place(tl_path, go_leaf, crab_find_root(), gbuf + gsel2 * CRAB_REC_SZ) == 1) {
+                                        crab_find_off();
+                                        synth_goto = tl_path;
+                                    }
+                                }
+                                if (fk != CRAB_FK_NONE) { u = 0; }
+                            }
+                            # ⭐ / — FIND BY NAME below the folder the pane is in. With one on already, its words again.
+                            if (u == 0x38) {
+                                # One find at a time: the other pane's ends, and that pane has its folder back.
+                                if ((crab_find_state() != CRAB_FD_OFF) && (crab_find_on(active_pane) == 0)) { find_end = 1; }
+                                var fdq = 0;
+                                if (find_end == 0) { fdq = crab_find_query(); }
+                                crab_edit_start(fdq);
+                                find_edit = 1;
+                                sb_focus = 0;
+                                crab_clear_notice();
+                                crab_say("crab: find\n");
+                            }
+                            # ⭐ [ AND ] — BACK AND FORWARD.
+                            if ((u == 0x2F) || (u == 0x30)) {
+                                var hd = 0 - 1;
+                                if (u == 0x30) { hd = 1; }
+                                var hh = hist_l;
+                                if (active_pane == 1) { hh = hist_r; }
+                                var hto = crab_hist_go(hh, hd);
+                                if (hto != 0) { crab_strcpy_n(tl_path, hto, CRAB_PATH_MAX); synth_goto = tl_path; }
+                                elif (hd < 0) { crab_set_notice("nowhere to go back to"); }
+                                else { crab_set_notice("nowhere to go forward to"); }
+                            }
                             # ⭐⭐ ESC CANCELS A TRANSFER (M4, v0.7.3). ⛔ A STEPPED OPERATION THE
                             # OPERATOR CANNOT STOP IS A WORSE CONTROL THAN A BLOCKING ONE: the blocking
                             # version at least ended by itself. Shipped in the same change as the
@@ -1640,16 +1722,14 @@ fn main(): i64 {
                                 if (active_pane == 0) { sel_l = crab_sel_step(sel_l, gstep, ln, 1); }
                                 if (active_pane == 1) { sel_r = crab_sel_step(sel_r, gstep, rn, 1); }
                             }
-                            if (u == 0x0A) {                                       # g — cycle the view
+                            if ((u == 0x0A) || (synth_view >= 0)) {                # g — the next view, or one of the bar
                                 # ⚠ A CYCLE, NOT A TOGGLE, and one key rather than four. Four views
                                 # is still few enough that stepping through them is faster than
                                 # remembering which key is which — the same argument the sort key
                                 # makes for its four modes.
-                                # ⛔ THE CEILING IS THE LAST VIEW ID, AND IT MOVES WHEN ONE IS ADDED.
-                                # 0.8.8 added COLUMNS; a wrap left at GALLERY would have made the new
-                                # view unreachable by the only key that selects one.
-                                view_mode = view_mode + 1;
-                                if (view_mode > CRAB_VIEW_COLUMNS) { view_mode = CRAB_VIEW_LIST; }
+                                # ⚠ In the order of the bar, so that the mark on it goes along (`crab_view_next`).
+                                view_mode = crab_view_next(view_mode);
+                                if (synth_view >= 0) { view_mode = synth_view; }
                                 if (view_mode == CRAB_VIEW_LIST) { crab_say("crab: view list\n"); }
                                 if (view_mode == CRAB_VIEW_GRID) { crab_say("crab: view grid\n"); }
                                 if (view_mode == CRAB_VIEW_GALLERY) { crab_say("crab: view gallery\n"); }
@@ -2046,6 +2126,7 @@ fn main(): i64 {
                                     var rf_vp = crab_vol_prefix(vols, voln, crab_ft_vol(folders));
                                     if (rf_vp != 0) { crab_strcpy_n(rf_vpath, rf_vp, CRAB_PATH_MAX); }
                                     placen = crab_places_build(places, pathscr, statbuf);
+                                    home = crab_places_home(places, placen);
                                     voln = crab_volumes_build(vols);
                                     crab_ft_refresh(folders, places, placen, rf_vpath, vols, voln);
                                     crab_set_notice("refreshed");
@@ -2164,7 +2245,55 @@ fn main(): i64 {
             # `crab_menu_accel` makes for verbs and `crab_sb_path` makes for resolving a row.
             # ⚠ CLEARED WHETHER OR NOT IT WORKED: a destination left pending would be retried on
             # the next keypress, sending the pane somewhere the operator did not ask for twice.
+            # ⭐ THE FIND ENDS, OR LOOKS FOR SOMETHING ELSE. After the dispatch too, and before the navigator.
+            if (find_end == 1) {
+                var fep = crab_find_pane();
+                crab_find_off();
+                if (fep == 0) {
+                    ln = crab_relist_pane(lpath, lbuf, lsizes, lmtimes, lmarks, pathscr, statbuf);
+                    lstate = crab_pane_state(ln, crab_listing_err());
+                    sel_l = crab_refresh_sel(0, crab_index_of(lbuf, ln, crab_find_kept()), ln);
+                }
+                if (fep == 1) {
+                    rn = crab_relist_pane(rpath, rbuf, rsizes, rmtimes, rmarks, pathscr, statbuf);
+                    rstate = crab_pane_state(rn, crab_listing_err());
+                    sel_r = crab_refresh_sel(0, crab_index_of(rbuf, rn, crab_find_kept()), rn);
+                }
+                if (fep >= 0) { crab_say("crab: find ended\n"); }
+            }
+            if (find_run == 1) {
+                # ⚠ An emptied field has nothing to look for, and the pane is its folder again; one can go on typing.
+                var fsel0 = lbuf + sel_l * CRAB_REC_SZ; var fcnt0 = ln;
+                if (active_pane == 1) { fsel0 = rbuf + sel_r * CRAB_REC_SZ; fcnt0 = rn; }
+                if (fcnt0 <= 0) { fsel0 = ""; }
+                if (crab_find_state() != CRAB_FD_OFF) { fsel0 = 0; }
+                var fbeg = 0;
+                if (active_pane == 0) {
+                    fbeg = crab_find_begin(0, lpath, lbuf, lsizes, lmtimes, crab_edit_buf(), fsel0);
+                    if (fbeg == 1) { ln = 0; sel_l = 0; store64(scroll_l, 0); crab_mark_clear(lmarks, CRAB_MAX_ENTRIES); }
+                } else {
+                    fbeg = crab_find_begin(1, rpath, rbuf, rsizes, rmtimes, crab_edit_buf(), fsel0);
+                    if (fbeg == 1) { rn = 0; sel_r = 0; store64(scroll_r, 0); crab_mark_clear(rmarks, CRAB_MAX_ENTRIES); }
+                }
+                if ((fbeg == 0) && (crab_find_state() != CRAB_FD_OFF)) {
+                    crab_find_off();
+                    if (active_pane == 0) {
+                        ln = crab_relist_pane(lpath, lbuf, lsizes, lmtimes, lmarks, pathscr, statbuf);
+                        lstate = crab_pane_state(ln, crab_listing_err());
+                        sel_l = crab_refresh_sel(0, crab_index_of(lbuf, ln, crab_find_kept()), ln);
+                    } else {
+                        rn = crab_relist_pane(rpath, rbuf, rsizes, rmtimes, rmarks, pathscr, statbuf);
+                        rstate = crab_pane_state(rn, crab_listing_err());
+                        sel_r = crab_refresh_sel(0, crab_index_of(rbuf, rn, crab_find_kept()), rn);
+                    }
+                }
+            }
             if (synth_goto != 0) {
+                # ⭐ COMING BACK UP, THE CURSOR IS ON THE FOLDER ONE CAME FROM, as after Backspace; and on the file that was
+                # found.
+                crab_strcpy_n(go_from, lpath, CRAB_PATH_MAX);
+                if (active_pane == 1) { crab_strcpy_n(go_from, rpath, CRAB_PATH_MAX); }
+                if (load8(go_leaf) == 0) { crab_came_from(go_leaf, synth_goto, go_from); }
                 var gok = 0 - 1;
                 if (active_pane == 0) {
                     var sgn0 = crab_goto(synth_goto, lpath, lbuf, lsizes, lmtimes,
@@ -2172,7 +2301,7 @@ fn main(): i64 {
                     if (sgn0 >= 0) {
                         ln = sgn0;
                         lstate = crab_pane_state(ln, crab_listing_err());
-                        sel_l = 0;
+                        sel_l = crab_refresh_sel(0, crab_index_of(lbuf, ln, go_leaf), ln);
                         gok = sgn0;
                     } else { crab_set_notice("crab cannot go there"); }
                 } else {
@@ -2181,7 +2310,7 @@ fn main(): i64 {
                     if (sgn1 >= 0) {
                         rn = sgn1;
                         rstate = crab_pane_state(rn, crab_listing_err());
-                        sel_r = 0;
+                        sel_r = crab_refresh_sel(0, crab_index_of(rbuf, rn, go_leaf), rn);
                         gok = sgn1;
                     } else { crab_set_notice("crab cannot go there"); }
                 }
@@ -2195,6 +2324,7 @@ fn main(): i64 {
                 else { crab_line_s(" refused"); }
                 crab_line_say();
                 synth_goto = 0;
+                store8(go_leaf, 0);
             }
 
             frame_due = crab_frame_raise(frame_due, ev_frame);
@@ -2232,7 +2362,7 @@ fn main(): i64 {
                 # ⛔⛔ HELD KEYS OBEY THE SAME MODES THE PRESS DOES. Nothing asked: holding Down in an open menu
                 # ran the pane's selection underneath it, so Copy and Rename hit another file (P(-1) H8).
                 if ((crab_repeat_due(rnow - held_since, rnow - held_last) == 1)
-                  && (crab_pointer_modal(confirm_del, edit_open, menu_open, mb_sel, crab_op_waiting()) == 0)) {
+                  && (crab_pointer_modal(confirm_del, edit_open + find_edit, menu_open, mb_sel, crab_op_waiting()) == 0)) {
                     held_last = rnow;
                     # ⛔⛆ THE REPEAT ARM IS A SECOND COPY OF UP/DOWN AND IT MUST OBEY THE SAME MODE
                     # (0.8.3). It was mode-blind: holding Down while the sidebar had focus moved the
@@ -2402,6 +2532,40 @@ fn main(): i64 {
                 }
             }
         }
+        # ⭐ THE FIND LOOKS ON, for a few milliseconds a tick, so that a key never waits for it.
+        if (running == 1) {
+            # ⛔ The rows of a find were overwritten: a copy ended, or the refresh key. It begins again, unless the pane went
+            # somewhere else, which ends it.
+            if (crab_find_state() == CRAB_FD_AGAIN) {
+                var agp = crab_find_pane();
+                var agat = lpath;
+                if (agp == 1) { agat = rpath; }
+                if (crab_find_again(agat) == 1) {
+                    if (agp == 0) { ln = 0; sel_l = 0; } else { rn = 0; sel_r = 0; }
+                    frame_due = CRAB_FRAME_HARD;
+                } else { find_edit = 0; }
+            }
+            var fdl = crab_find_state();
+            if ((ev == 0) && (fdl == CRAB_FD_LOOKING)) {
+                if (crab_find_tick(8) == 1) { frame_due = CRAB_FRAME_HARD; }
+                if (crab_find_state() == CRAB_FD_DONE) {
+                    crab_line_reset();
+                    crab_line_s("crab: found ");
+                    crab_line_u(crab_find_count());
+                    crab_line_s(" for ");
+                    crab_line_s(crab_find_query());
+                    crab_line_s(" below ");
+                    crab_line_s(crab_find_root());
+                    crab_line_say();
+                    if (crab_find_missed() == 1) { crab_set_notice("not all of it was searched or is shown"); }
+                }
+            }
+            if (crab_find_pane() == 0) { ln = crab_find_count(); lstate = crab_find_pane_state(); }
+            if (crab_find_pane() == 1) { rn = crab_find_count(); rstate = crab_find_pane_state(); }
+            # ⭐ WHERE THE PANES ARE NOW, for the way back. See the head of `src/history.cyr`.
+            crab_hist_note(hist_l, lpath);
+            crab_hist_note(hist_r, rpath);
+        }
         # ⭐ THE TREE OF THE SIDEBAR CATCHES UP: one open folder per tick that a listing or a write of crab's may
         # have changed. ⚠ A frame only when that made a difference, for the reason above.
         if ((running == 1) && (ev == 0) && (crab_op_active() == 0)) {
@@ -2542,6 +2706,13 @@ fn main(): i64 {
                 }
                 crab_rs_sidebar(rs, sb_open, places, placen, vols, voln, folders, sb_focus);
                 crab_rs_menubar(rs, mb_sel, mb_drop, mb_item);
+                var fhist = hist_l;
+                if (active_pane == 1) { fhist = hist_r; }
+                crab_rs_bar(rs, home, crab_hist_can(fhist, 0 - 1), crab_hist_can(fhist, 1));
+                # ⚠ While one types, the field is the driven pane's, though nothing may have been looked for yet.
+                var fdp = crab_find_pane();
+                if (find_edit == 1) { fdp = active_pane; }
+                crab_rs_find(rs, fdp, crab_find_query(), find_edit, crab_find_count(), crab_find_state() == CRAB_FD_LOOKING);
                 # ⭐ `crab_pv_publish` is a lookup in a path-keyed cache and costs ZERO syscalls; the read lives
                 # on the idle tick. It publishes the SELECTION of the ACTIVE pane, the one the status line reads.
                 crab_pv_publish(rs, fpath, fbuf, fsel, fcnt, pv_open, pathscr);

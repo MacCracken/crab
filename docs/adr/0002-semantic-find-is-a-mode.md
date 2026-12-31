@@ -62,6 +62,10 @@ Concretely:
   ([ADR 0001](0001-compositor-owns-theming.md)); 1b is drawn dark because the canvas needed to show
   both states somewhere, not because search has its own shell.
 
+⚠ **Since 0.13.0 the mode exists, with names for a source** (`src/find.cyr`), and one consequence above does not hold yet: copy, rename
+and delete are refused on a found row. They take a folder and a name in it, a found row is a path from a folder, and the check that refuses
+a `/` in a name is what keeps a made-up name on a disk from reaching out of its folder. M8 has to hand them the two apart.
+
 ## Alternatives considered
 
 - **Build 1b as a separate view now, promote it to a mode later.** Rejected. It is genuinely cheaper

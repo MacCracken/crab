@@ -1,0 +1,433 @@
+# src/toolbar.cyr — the bar above the panes, as the canvas draws it (1a, 1c, 2a): back, forward and up; the path as steps;
+# the field to find by name; the four views; the preview.
+#
+# ⚠ IN A SMALL WINDOW THERE IS NO BAR, as the canvas's small windows have none: they have the end of the path and a button
+# to find with, in one row. crab's one pane has that row already, its header (`crab_pane`), so there it costs no height.
+#
+# ⛔ EACH THING HERE HAS A KEY AS WELL, because agnos may start crab without a pointer: [ and ] go back and forward,
+# Backspace up (and so to every step), / finds, g is the next view and p the preview. A press on one of them IS that key
+# (`crab_tool_key`), so there is one way to do each.
+# ⛔ NOTHING IN IT IS EVER IN THE ACCENT but the field while one types into it: the keys go nowhere else here.
+# ⛔ NO SYSCALL, like all that `ui.cyr` includes.
+
+var CRAB_TB_H   = 34;       # the bar; what is in it is 26 high, as on the canvas
+var CRAB_TB_BTN = 26;
+var CRAB_TB_PAD = 4;
+var CRAB_TB_GAP = 8;
+var CRAB_TB_CELL_PAD = 16;  # beside the word of a view
+var CRAB_TB_STEP_PAD = 10;  # beside a step of the path
+var CRAB_TB_PATH_CHARS = 12;     # what the path has at least, and the field; in characters
+var CRAB_TB_FIND_CHARS = 16;
+var CRAB_TB_FIND_W = 260;   # and what the field has at most, as on the canvas
+var CRAB_TB_ROWS = 5;       # rows a pane keeps below the bar, or there is none
+
+# What a press is on. The path's steps are counted from the folder the pane is in, which is step 0, up.
+enum CrabTool {
+    CRAB_TL_NONE    = 0;
+    CRAB_TL_BACK    = 1;
+    CRAB_TL_FORWARD = 2;
+    CRAB_TL_UP      = 3;
+    CRAB_TL_FIND    = 4;
+    CRAB_TL_PREVIEW = 5;
+    CRAB_TL_VIEW    = 16;     # + the view, a CRAB_VIEW_*
+    CRAB_TL_STEP    = 32;     # + how far up
+    CRAB_TL_FAINT   = 256;    # drawn faint: there is nowhere to go
+    CRAB_TL_ON      = 512;    # drawn as chosen
+}
+
+# The bar of the frame just rendered, the button or the field in a pane's header, and the field while it is typed into;
+# 0 for what was not built. ⚠ Cleared in `crab_render`, like every recorded widget.
+var crab_tbar = 0;
+var crab_hfind = 0;
+var crab_findw = 0;
+
+fn crab_toolbar_widget(): i64 { return crab_tbar; }
+fn crab_find_widget(): i64 { return crab_findw; }
+
+# ---- what a press means ---------------------------------------------------------------------
+
+# @public — what is at (x, y), a CRAB_TL_*. Asked of the widgets, as everywhere: the innermost one that says what it is.
+fn crab_tool_hit(x, y): i64 {
+    var t = crab_tool_in(crab_tbar, x, y);
+    if (t == CRAB_TL_NONE) { t = crab_tool_in(crab_hfind, x, y); }
+    return t;
+}
+fn crab_tool_in(box, x, y): i64 {
+    if (box == 0) { return CRAB_TL_NONE; }
+    var w = dh_hit_test(box, x, y);
+    while (w != 0) {
+        var t = dh_widget_userdata(w) & 255;
+        if (t != CRAB_TL_NONE) { return t; }
+        if (w == box) { return CRAB_TL_NONE; }
+        w = dh_widget_parent(w);
+    }
+    return CRAB_TL_NONE;
+}
+
+# @public — the key a press on `tool` stands for, or 0 for a view or a step, which have none of their own.
+fn crab_tool_key(tool): i64 {
+    if (tool == CRAB_TL_BACK) { return 0x2F; }           # [
+    if (tool == CRAB_TL_FORWARD) { return 0x30; }        # ]
+    if (tool == CRAB_TL_UP) { return 0x2A; }             # Backspace
+    if (tool == CRAB_TL_FIND) { return 0x38; }           # /
+    if (tool == CRAB_TL_PREVIEW) { return 0x13; }        # p
+    return 0;
+}
+
+# @public — the views in the order of the bar, and the one that `g` goes on to: the next along it, and round.
+# ⚠ Not the order of their numbers: the canvas has Columns before Gallery.
+fn crab_view_at(i): i64 {
+    if (i == 1) { return CRAB_VIEW_GRID; }
+    if (i == 2) { return CRAB_VIEW_COLUMNS; }
+    if (i == 3) { return CRAB_VIEW_GALLERY; }
+    return CRAB_VIEW_LIST;
+}
+fn crab_view_next(mode): i64 {
+    var i = 0;
+    while (i < 3) {
+        if (crab_view_at(i) == mode) { return crab_view_at(i + 1); }
+        i = i + 1;
+    }
+    return CRAB_VIEW_LIST;
+}
+fn crab_view_label(mode): i64 {
+    if (mode == CRAB_VIEW_GRID) { return "Grid"; }
+    if (mode == CRAB_VIEW_COLUMNS) { return "Columns"; }
+    if (mode == CRAB_VIEW_GALLERY) { return "Gallery"; }
+    return "List";
+}
+
+# ---- the path as steps ----------------------------------------------------------------------
+
+# @public — the folder `up` levels above `path`, at `dst` (CRAB_PATH_MAX bytes). 1, or 0 when there is none that far up.
+# ⚠ A path that does not begin at the root has nothing above its first name.
+fn crab_step_path(dst, path, up): i64 {
+    var n = crab_strcpy_n(dst, path, CRAB_PATH_MAX);
+    if (n <= 0) { return 0; }
+    while (up > 0) {
+        if (n <= 1) { return 0; }
+        while (n > 0) { if (load8(dst + n - 1) == 47) { break; } n = n - 1; }
+        if (n == 0) { return 0; }
+        n = n - 1;
+        if (n == 0) { n = 1; }
+        store8(dst + n, 0);
+        up = up - 1;
+    }
+    return 1;
+}
+
+# @public — the word of that step, at `dst`: a folder's name, `~` for `home` and `/` for the root. 0 when there is none:
+# above `home` there are no steps, as on the canvas. `home` may be 0.
+fn crab_step_label(dst, path, home, up): i64 {
+    var full[256];
+    if (crab_step_path(&full, path, up) == 0) { return 0; }
+    if (home != 0) {
+        if (up > 0) {
+            crab_step_path(&full, path, up - 1);
+            if (crab_streq_n(&full, home, CRAB_PATH_MAX) == 1) { return 0; }
+            crab_step_path(&full, path, up);
+        }
+        # ⚠ A home that is the root is shown as the root.
+        if (crab_streq_n(&full, "/", 2) == 0) {
+            if (crab_streq_n(&full, home, CRAB_PATH_MAX) == 1) { return crab_strcpy_n(dst, "~", CRAB_NAME_MAX); }
+        }
+    }
+    var n = crab_cstr_len(&full, CRAB_PATH_MAX);
+    if (n == 1) { return crab_strcpy_n(dst, "/", CRAB_NAME_MAX); }
+    while (n > 0) { if (load8(&full + n - 1) == 47) { break; } n = n - 1; }
+    return crab_strcpy_n(dst, &full + n, CRAB_NAME_MAX);
+}
+
+fn crab_step_w(label): i64 { return crab_text_w(label) + CRAB_TB_STEP_PAD; }
+fn crab_step_sep_w(): i64 { return crab_text_w("/") + 2; }
+
+# @public — how many steps of `path` fit in `room` px, from the last one up; at least that one. Room for the `…` that stands
+# for the others is kept when there are any.
+fn crab_steps_fit(path, home, room): i64 {
+    var lab[256];
+    var n = 0;
+    var used = 0;
+    while (crab_step_label(&lab, path, home, n) > 0) {
+        var add = crab_step_w(&lab);
+        if (n > 0) { add = add + crab_step_sep_w(); }
+        var rest = 0;
+        if (crab_step_label(&lab, path, home, n + 1) > 0) { rest = crab_step_w("…") + crab_step_sep_w(); }
+        if (n > 0) { if (used + add + rest > room) { return n; } }
+        used = used + add;
+        n = n + 1;
+    }
+    return n;
+}
+
+# One word of the path. `text` has to outlive the frame's draw.
+fn crab_step(box, text, up, ink, wide): i64 {
+    var s = dh_widget_new(LABEL);
+    dh_widget_set_text(s, text);
+    dh_widget_set_text_align(s, ALIGN_CENTER);
+    dh_widget_set_fg(s, ink);
+    dh_widget_set_pref(s, wide, 0);
+    dh_widget_set_flex(s, 0);
+    if (up >= 0) { dh_widget_set_userdata(s, CRAB_TL_STEP + up); }
+    return dh_widget_add_child(box, s);
+}
+
+# The path in a box of its own, at most `room` px wide: `~ / projects / cyrius`, the last one in the ink of a name.
+fn crab_steps(parent, path, home, room): i64 {
+    var box = dh_widget_new(BOX);
+    dh_widget_set_layout(box, BOX_H);
+    dh_widget_set_bg(box, dh_theme_widget());
+    dh_widget_set_border(box, dh_theme_line());
+    dh_widget_set_flex(box, 0);
+    var n = crab_steps_fit(path, home, room);
+    var wide = 0;
+    var lab = dh_falloc(CRAB_NAME_MAX);
+    if (crab_step_label(lab, path, home, n) > 0) {
+        crab_step(box, "…", n, dh_theme_mute(), crab_step_w("…"));
+        crab_step(box, "/", 0 - 1, dh_theme_faint(), crab_step_sep_w());
+        wide = crab_step_w("…") + crab_step_sep_w();
+    }
+    var up = n - 1;
+    while (up >= 0) {
+        lab = dh_falloc(CRAB_NAME_MAX);
+        crab_step_label(lab, path, home, up);
+        var w = crab_step_w(lab);
+        # Only the last one can be wider than the room there is, and then it says that it was cut.
+        if (wide + w > room) {
+            var cut = dh_falloc(CRAB_NAME_MAX + 4);
+            w = room - wide;
+            crab_name_cell_px(cut, lab, w - CRAB_TB_STEP_PAD);
+            lab = cut;
+        }
+        var ink = dh_theme_mute();
+        if (up == 0) { ink = dh_theme_ink(); }
+        crab_step(box, lab, up, ink, w);
+        wide = wide + w;
+        # ⚠ The root is its own separator.
+        if ((up > 0) && (load8(lab) != 47)) {
+            crab_step(box, "/", 0 - 1, dh_theme_faint(), crab_step_sep_w());
+            wide = wide + crab_step_sep_w();
+        }
+        up = up - 1;
+    }
+    dh_widget_set_pref(box, wide, CRAB_TB_BTN);
+    dh_widget_add_child(parent, box);
+    return box;
+}
+
+# @public — `path` in `px` px, at `dst`: whole, or with `…` for the folders at its beginning. ⛔ Its END is what says where
+# one is, and a header used to cut that off.
+fn crab_path_tail(dst, path, px): i64 {
+    if (crab_text_w(path) <= px) { return crab_strcpy_n(dst, path, CRAB_PATH_MAX); }
+    var i = 1;
+    var last = 0;
+    while (load8(path + i) != 0) {
+        if (load8(path + i) == 47) {
+            last = i;
+            if (crab_text_w("…") + crab_text_w(path + i) <= px) { break; }
+        }
+        i = i + 1;
+    }
+    crab_strcpy_n(dst, "…", CRAB_PATH_MAX);
+    return crab_name_cell_px(dst + strlen("…"), path + last, px - crab_text_w("…"));
+}
+
+# ---- the drawings ---------------------------------------------------------------------------
+#
+# ⛔ DRAWN AND NOT WRITTEN, like the door: the face of the target and the one of a host build do not have the same signs.
+# What to draw is in the widget's userdata, which is also what a press on it is.
+
+fn crab_tool_draw(wgt, sds, clx, cly, clw, clh): i64 {
+    var what = dh_widget_userdata(wgt);
+    var ink = dh_theme_ink();
+    if ((what & CRAB_TL_FAINT) != 0) { ink = dh_theme_faint(); }
+    var t = what & 255;
+    # The middle of it
+    var x = dh_widget_x(wgt) + dh_widget_w(wgt) / 2;
+    var y = dh_widget_y(wgt) + dh_widget_h(wgt) / 2;
+    var i = 0;
+    if ((t == CRAB_TL_BACK) || (t == CRAB_TL_FORWARD)) {
+        # < or >, 5 px wide and 9 high, its line 2 thick
+        while (i < 9) {
+            var off = i - 4;
+            if (off < 0) { off = 0 - off; }
+            var ax = x - 3 + off;
+            if (t == CRAB_TL_FORWARD) { ax = x + 1 - off; }
+            dh_fill_rect_clip(sds, ax, y - 4 + i, 2, 1, ink, clx, cly, clw, clh);
+            i = i + 1;
+        }
+        return 0;
+    }
+    if (t == CRAB_TL_UP) {
+        while (i < 4) {
+            dh_fill_rect_clip(sds, x - i, y - 5 + i, 2 * i + 1, 1, ink, clx, cly, clw, clh);
+            i = i + 1;
+        }
+        return dh_fill_rect_clip(sds, x, y - 2, 1, 8, ink, clx, cly, clw, clh);
+    }
+    if (t == CRAB_TL_FIND) {
+        # The ring of the canvas, 9 px across; and a handle, for this is no radio button.
+        ink = dh_theme_mute();
+        dh_fill_rect_clip(sds, x - 3, y - 6, 5, 1, ink, clx, cly, clw, clh);
+        dh_fill_rect_clip(sds, x - 3, y + 2, 5, 1, ink, clx, cly, clw, clh);
+        dh_fill_rect_clip(sds, x - 5, y - 4, 1, 5, ink, clx, cly, clw, clh);
+        dh_fill_rect_clip(sds, x + 3, y - 4, 1, 5, ink, clx, cly, clw, clh);
+        dh_fill_rect_clip(sds, x - 4, y - 5, 1, 1, ink, clx, cly, clw, clh);
+        dh_fill_rect_clip(sds, x + 2, y - 5, 1, 1, ink, clx, cly, clw, clh);
+        dh_fill_rect_clip(sds, x - 4, y + 1, 1, 1, ink, clx, cly, clw, clh);
+        while (i < 4) {
+            dh_fill_rect_clip(sds, x + 2 + i, y + 1 + i, 2, 1, ink, clx, cly, clw, clh);
+            i = i + 1;
+        }
+        return 0;
+    }
+    if (t == CRAB_TL_PREVIEW) {
+        # A window whose right side is filled
+        dh_rect_clip(sds, x - 6, y - 5, 13, 11, ink, clx, cly, clw, clh);
+        return dh_fill_rect_clip(sds, x + 2, y - 5, 5, 11, ink, clx, cly, clw, clh);
+    }
+    return 0;
+}
+
+# A button with a drawing on it. `what`: a CRAB_TL_*, with CRAB_TL_FAINT or CRAB_TL_ON. `box` 1: with a ground and an edge.
+fn crab_tool(parent, what, box): i64 {
+    var b = dh_canvas_new(&crab_tool_draw, what);
+    dh_widget_set_pref(b, CRAB_TB_BTN, 0);
+    dh_widget_set_flex(b, 0);
+    if (box == 1) {
+        dh_widget_set_bg(b, dh_theme_widget());
+        dh_widget_set_border(b, dh_theme_line());
+    }
+    if ((what & CRAB_TL_ON) != 0) { dh_widget_set_bg(b, dh_theme_line()); }
+    dh_widget_add_child(parent, b);
+    return b;
+}
+
+# ---- the field ------------------------------------------------------------------------------
+
+# The field, `w` px wide or (0) as wide as there is room. `edit` 1: one types into it, and it is crab's edit buffer; else it
+# shows `q`, what the pane was searched for, or says what it is for.
+fn crab_find_field(parent, w, q, edit): i64 {
+    var box = dh_widget_new(BOX);
+    dh_widget_set_layout(box, BOX_H);
+    dh_widget_set_bg(box, dh_theme_widget());
+    dh_widget_set_border(box, dh_theme_line());
+    dh_widget_set_padding(box, 1);               # what is in it does not paint over its edge
+    dh_widget_set_pref(box, w, 0);
+    dh_widget_set_flex(box, w == 0);
+    dh_widget_set_userdata(box, CRAB_TL_FIND);
+    crab_tool(box, CRAB_TL_FIND, 0);
+    var f = dh_widget_new(TEXTINPUT);
+    dh_widget_set_flex(f, 1);
+    dh_widget_set_bg(f, dh_theme_widget());
+    # ⛔ ITS OWN INK: the header it may be in has the accent while the keys go to its pane, and with it the ink that is read
+    # on that, which cannot be read here. The A of the A/B strip says its own for the same reason.
+    dh_widget_set_fg(f, dh_theme_ink());
+    dh_widget_set_hint(f, "Find by name");
+    if (edit == 1) {
+        dh_text_attach(f, crab_edit_buf(), CRAB_EDIT_CAP, crab_edit_len());
+        dh_text_select(f, crab_edit_caret(), crab_edit_caret());
+        crab_findw = f;
+    } elif (q != 0) {
+        dh_text_attach(f, q, CRAB_NAME_MAX, crab_cstr_len(q, CRAB_NAME_MAX));
+    }
+    dh_widget_add_child(box, f);
+    # The key, where the canvas has its own. ⚠ Only while it would do something: in the field it is a letter.
+    if (edit == 0) {
+        var k = dh_widget_new(LABEL);
+        dh_widget_set_text(k, "/");
+        dh_widget_set_fg(k, dh_theme_mute());
+        dh_widget_set_pref(k, 14, 0);
+        dh_widget_set_flex(k, 0);
+        dh_widget_add_child(box, k);
+    }
+    dh_widget_add_child(parent, box);
+    return box;
+}
+
+# ---- the bar --------------------------------------------------------------------------------
+
+fn crab_views_w(): i64 {
+    var w = 2;                                   # its edge
+    var i = 0;
+    while (i < 4) { w = w + crab_text_w(crab_view_label(crab_view_at(i))) + CRAB_TB_CELL_PAD; i = i + 1; }
+    return w;
+}
+
+# What the path and the field share in a bar `w` px wide.
+fn crab_bar_room(w): i64 {
+    return w - 2 * CRAB_TB_PAD - 3 * CRAB_TB_BTN - crab_views_w() - CRAB_TB_BTN - 4 * CRAB_TB_GAP;
+}
+
+# @public — how wide the field is in it: the canvas's 260 px, less where the path needs the room, and at the least a button.
+fn crab_bar_find_w(w): i64 {
+    var room = crab_bar_room(w) - CRAB_TB_PATH_CHARS * crab_char_w();
+    if (room / 2 > CRAB_TB_FIND_W) { return CRAB_TB_FIND_W; }
+    var least = CRAB_TB_FIND_CHARS * crab_char_w();
+    if (room / 2 >= least) { return room / 2; }
+    if (room >= least) { return least; }
+    return CRAB_TB_BTN;
+}
+
+# @public — is there a bar in a window of `w` by `h`? 1 = yes. ⛔ Derived, like every fit rule of crab's: all that is on it has
+# to fit, with a path one can read, and the pane below keeps CRAB_TB_ROWS rows.
+fn crab_bar_fit(w, h): i64 {
+    if (crab_bar_room(w) < CRAB_TB_PATH_CHARS * crab_char_w() + CRAB_TB_BTN) { return 0; }
+    return h - 24 - CRAB_TB_H - 28 - 18 >= CRAB_TB_ROWS * 26;
+}
+
+# Build it into `parent`. `back` and `fwd`: is there somewhere to go. `q`, `edit`: as for the field.
+fn crab_toolbar(parent, w, path, home, back, fwd, view, pv, q, edit): i64 {
+    var bar = dh_widget_new(BOX);
+    dh_widget_set_layout(bar, BOX_H);
+    dh_widget_set_pref(bar, 0, CRAB_TB_H);
+    dh_widget_set_flex(bar, 0);
+    dh_widget_set_padding(bar, CRAB_TB_PAD);
+    dh_widget_set_gap(bar, CRAB_TB_GAP);
+    dh_widget_set_bg(bar, dh_theme_panel());
+
+    var nav = dh_widget_new(BOX);
+    dh_widget_set_layout(nav, BOX_H);
+    dh_widget_set_pref(nav, 3 * CRAB_TB_BTN, 0);
+    dh_widget_set_flex(nav, 0);
+    crab_tool(nav, CRAB_TL_BACK + (1 - back) * CRAB_TL_FAINT, 0);
+    crab_tool(nav, CRAB_TL_FORWARD + (1 - fwd) * CRAB_TL_FAINT, 0);
+    crab_tool(nav, CRAB_TL_UP + crab_streq_n(path, "/", 2) * CRAB_TL_FAINT, 0);
+    dh_widget_add_child(bar, nav);
+
+    # ⚠ Where there is only room for a button to find with, the field takes the path's place while it is in use.
+    var fw = crab_bar_find_w(w);
+    if ((fw == CRAB_TB_BTN) && (edit == 1 || q != 0)) { crab_find_field(bar, crab_bar_room(w) - fw, q, edit); }
+    else { crab_steps(bar, path, home, crab_bar_room(w) - fw); }
+    var air = dh_widget_new(BOX);
+    dh_widget_set_flex(air, 1);
+    dh_widget_add_child(bar, air);
+    if (fw > CRAB_TB_BTN) { crab_find_field(bar, fw, q, edit); }
+    else { crab_tool(bar, CRAB_TL_FIND, 1); }
+
+    var sw = dh_list_new_h(0);
+    dh_widget_set_pref(sw, crab_views_w(), 0);
+    dh_widget_set_padding(sw, 1);
+    dh_widget_set_flex(sw, 0);
+    dh_widget_set_bg(sw, dh_theme_widget());
+    dh_widget_set_border(sw, dh_theme_line());
+    var i = 0;
+    var on = 0;
+    while (i < 4) {
+        var c = dh_widget_new(LABEL);
+        var v = crab_view_at(i);
+        dh_widget_set_text(c, crab_view_label(v));
+        dh_widget_set_text_align(c, ALIGN_CENTER);
+        dh_widget_set_pref(c, crab_text_w(crab_view_label(v)) + CRAB_TB_CELL_PAD, 0);
+        dh_widget_set_userdata(c, CRAB_TL_VIEW + v);
+        dh_widget_set_fg(c, dh_theme_mute());
+        if (v == view) { on = i; dh_widget_set_fg(c, dh_theme_ink()); }
+        dh_list_add(sw, c);
+        i = i + 1;
+    }
+    dh_list_select(sw, on);
+    dh_widget_add_child(bar, sw);
+    crab_tool(bar, CRAB_TL_PREVIEW + pv * CRAB_TL_ON, 1);
+    dh_widget_add_child(parent, bar);
+    crab_tbar = bar;
+    return bar;
+}

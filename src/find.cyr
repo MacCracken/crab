@@ -1,0 +1,258 @@
+# src/find.cyr — find by name: the files and folders below a pane's folder whose name has what was typed.
+#
+# ⭐ IT IS A MODE OF THE PANE AND NOT A VIEW (ADR 0002): what is found stands in the pane's own listing, so the list, the
+# grid, the columns and the gallery show it, with sizes, dates and pictures. A row is named by its path from the pane's
+# folder, `docs/development/state.md`. Finding by meaning (M8) is another source for the same rows.
+#
+# ⛔ NOTHING THAT CHANGES A FILE WORKS ON SUCH A ROW YET (`crab_find_key`). Each of those verbs takes a folder and a name in
+# it, and `crab_name_ok` refuses a name with a `/`, which is what keeps a made-up name on a disk from reaching out of its
+# folder. That guard stays. Enter goes to where the file is, and there everything works.
+#
+# ⚠ ONE FOLDER AT A TIME, ON THE IDLE TICK, the nearest first: what is found shows at once, a key is answered while it looks,
+# and Esc ends it. Links are not followed, so it ends. ⚠ NO INDEX: each find reads the disk. The index is daimon's (M7).
+
+enum CrabFindState {
+    CRAB_FD_OFF     = 0;
+    CRAB_FD_LOOKING = 1;
+    CRAB_FD_DONE    = 2;
+    CRAB_FD_AGAIN   = 3;     # the pane was listed again under it, after a copy say: to be started once more
+}
+
+const CRAB_FD_DIRS_MAX = 1024;    # folders that wait to be looked into
+
+var crab_fd_state = 0;
+var crab_fd_pane = 0 - 1;
+var crab_fd_buf = 0;              # the listing of the pane, and its sizes and times
+var crab_fd_sizes = 0;
+var crab_fd_mtimes = 0;
+var crab_fd_n = 0;                # how many were found
+var crab_fd_missed = 0;           # 1: not everything was looked at, or not all that was found is shown
+var crab_fd_root = 0;             # the folder it looks below
+var crab_fd_q = 0;                # what for
+var crab_fd_rel = 0;              # the folder it looks into now, from there
+var crab_fd_full = 0;
+var crab_fd_keep = 0;             # the name the cursor was on before, "" for none
+var crab_fd_dirs = 0;             # the folders that wait: a ring, by their path from the root
+var crab_fd_head = 0;
+var crab_fd_wait = 0;
+
+fn crab_find_state(): i64 { return crab_fd_state; }
+fn crab_find_pane(): i64 { if (crab_fd_state == CRAB_FD_OFF) { return 0 - 1; } return crab_fd_pane; }
+fn crab_find_on(pane): i64 { return crab_find_pane() == pane; }
+fn crab_find_count(): i64 { return crab_fd_n; }
+fn crab_find_missed(): i64 { return crab_fd_missed; }
+fn crab_find_root(): i64 { return crab_fd_root; }
+fn crab_find_query(): i64 { if (crab_fd_state == CRAB_FD_OFF) { return 0; } return crab_fd_q; }
+fn crab_find_kept(): i64 { return crab_fd_keep; }
+
+# @public — does `name` have each of the words of `q`, whatever the case? 0 for a `q` without a word.
+fn crab_find_hits(q, name): i64 {
+    var words = 0;
+    var i = 0;
+    while (load8(q + i) != 0) {
+        if (load8(q + i) == 32) { i = i + 1; continue; }
+        words = words + 1;
+        var n = 0;
+        while ((load8(q + i + n) != 0) && (load8(q + i + n) != 32)) { n = n + 1; }
+        var at = 0;
+        var hit = 0;
+        while ((load8(name + at) != 0) && (hit == 0)) {
+            var k = 0;
+            while (k < n) {
+                if (crab_lower(load8(name + at + k)) != crab_lower(load8(q + i + k))) { break; }
+                k = k + 1;
+            }
+            if (k == n) { hit = 1; }
+            at = at + 1;
+        }
+        if (hit == 0) { return 0; }
+        i = i + n;
+    }
+    return words > 0;
+}
+
+# @public — look for `q` below `path`, for pane `pane`, whose listing is `buf`. `keep`: the name its cursor is on, for when
+# the find ends; 0 while one is on already. 1, or 0 when there is no memory or no word in `q`; nothing has changed then.
+# ⚠ The listing is overwritten from the top: the caller sets its count to 0 and forgets its marks.
+fn crab_find_begin(pane, path, buf, sizes, mtimes, q, keep): i64 {
+    if (crab_find_hits(q, q) == 0) { return 0; }
+    if (crab_fd_dirs == 0) {
+        crab_fd_root = alloc(CRAB_PATH_MAX);
+        crab_fd_rel = alloc(CRAB_PATH_MAX);
+        crab_fd_full = alloc(CRAB_PATH_MAX);
+        crab_fd_q = alloc(CRAB_NAME_MAX);
+        crab_fd_keep = alloc(CRAB_NAME_MAX);
+        if ((crab_fd_root == 0) || (crab_fd_rel == 0) || (crab_fd_full == 0)) { return 0; }
+        if ((crab_fd_q == 0) || (crab_fd_keep == 0)) { return 0; }
+        store8(crab_fd_keep, 0);
+        crab_fd_dirs = alloc(CRAB_FD_DIRS_MAX * CRAB_PATH_MAX);
+        if (crab_fd_dirs == 0) { return 0; }
+    }
+    if (keep != 0) { crab_strcpy_n(crab_fd_keep, keep, CRAB_NAME_MAX); }
+    if (q != crab_fd_q) { crab_strcpy_n(crab_fd_q, q, CRAB_NAME_MAX); }
+    if (path != crab_fd_root) { crab_strcpy_n(crab_fd_root, path, CRAB_PATH_MAX); }
+    crab_fd_pane = pane;
+    crab_fd_buf = buf;
+    crab_fd_sizes = sizes;
+    crab_fd_mtimes = mtimes;
+    crab_fd_n = 0;
+    crab_fd_missed = 0;
+    crab_fd_head = 0;
+    crab_fd_wait = 1;
+    store8(crab_fd_dirs, 0);                     # the root itself
+    crab_fd_state = CRAB_FD_LOOKING;
+    return 1;
+}
+
+# @public — there is no find any more. ⚠ The listing still has its rows: the caller lists the folder again.
+fn crab_find_off(): i64 {
+    crab_fd_state = CRAB_FD_OFF;
+    crab_fd_buf = 0;
+    return 0;
+}
+
+# @public — `buf` is being filled from the disk. ⛔ THE ONE PLACE THAT CAN TELL THAT THE ROWS OF A FIND ARE GONE, whoever
+# listed the pane again: a copy that ended, the refresh key, a pane that went somewhere (`crab_readdir_into`).
+fn crab_find_listed(buf): i64 {
+    if (crab_fd_state == CRAB_FD_OFF) { return 0; }
+    if (buf == crab_fd_buf) { crab_fd_state = CRAB_FD_AGAIN; }
+    return 0;
+}
+
+# @public — the pane is at `path`, and its rows were overwritten: begin again, or end because it went elsewhere. 1 = begun.
+fn crab_find_again(path): i64 {
+    if (crab_fd_state != CRAB_FD_AGAIN) { return 0; }
+    if (crab_streq_n(path, crab_fd_root, CRAB_PATH_MAX) == 0) { crab_find_off(); return 0; }
+    return crab_find_begin(crab_fd_pane, crab_fd_root, crab_fd_buf, crab_fd_sizes, crab_fd_mtimes, crab_fd_q, 0);
+}
+
+# One entry of the folder it is in, a listing record. ⛔ A NAME COMES FROM THE DISK and is checked before it is put into a
+# path: one like `../../etc` is no entry of this folder.
+fn crab_find_take(rec): i64 {
+    if (crab_find_hits(crab_fd_q, rec) == 0) { return 0; }
+    if (crab_name_ok(rec) == 0) { return 0; }
+    if (crab_fd_n >= CRAB_MAX_ENTRIES) { crab_fd_missed = 1; return 0; }
+    var to = crab_fd_buf + crab_fd_n * CRAB_REC_SZ;
+    var n = crab_strcpy_n(to, rec, CRAB_NAME_MAX);
+    if (load8(crab_fd_rel) != 0) { n = crab_join_n(to, CRAB_NAME_MAX, crab_fd_rel, rec); }
+    # ⚠ What crab could not go to is not shown.
+    if (n + crab_cstr_len(crab_fd_root, CRAB_PATH_MAX) >= CRAB_PATH_MAX - 1) { n = 0 - 1; }
+    if (n < 0) { crab_fd_missed = 1; return 0; }
+    crab_rec_fill(to, to, n, load8(rec + CRAB_REC_TYPE));
+    store64(crab_fd_sizes + crab_fd_n * 8, crab_sz_pending());
+    store64(crab_fd_mtimes + crab_fd_n * 8, crab_sz_pending());
+    crab_fd_n = crab_fd_n + 1;
+    return 0;
+}
+
+# @public — look into one folder more. 1 = there are more rows, or it is done.
+fn crab_find_step(): i64 {
+    if (crab_fd_state != CRAB_FD_LOOKING) { return 0; }
+    if ((crab_fd_wait == 0) || (crab_fd_n >= CRAB_MAX_ENTRIES)) {
+        if (crab_fd_wait > 0) { crab_fd_missed = 1; }
+        crab_fd_state = CRAB_FD_DONE;
+        return 1;
+    }
+    crab_strcpy_n(crab_fd_rel, crab_fd_dirs + crab_fd_head * CRAB_PATH_MAX, CRAB_PATH_MAX);
+    crab_fd_head = (crab_fd_head + 1) % CRAB_FD_DIRS_MAX;
+    crab_fd_wait = crab_fd_wait - 1;
+    crab_strcpy_n(crab_fd_full, crab_fd_root, CRAB_PATH_MAX);
+    if (load8(crab_fd_rel) != 0) { crab_join_n(crab_fd_full, CRAB_PATH_MAX, crab_fd_root, crab_fd_rel); }
+    var from = crab_fd_n;
+    var dirs = crab_ft_list(crab_fd_full, &crab_find_take);
+    if (dirs < 0) { crab_fd_missed = 1; return 0; }
+    if (crab_ft_over > 0) { crab_fd_missed = 1; }
+    # By name within a folder, as a pane has them.
+    crab_sort_entries(crab_fd_buf + from * CRAB_REC_SZ, crab_fd_sizes + from * 8, crab_fd_mtimes + from * 8,
+      crab_fd_n - from, CRAB_SORT_NAME);
+    var i = 0;
+    while (i < dirs) {
+        var nm = crab_ft_buf + i * CRAB_REC_SZ;
+        var to = crab_fd_dirs + ((crab_fd_head + crab_fd_wait) % CRAB_FD_DIRS_MAX) * CRAB_PATH_MAX;
+        i = i + 1;
+        if (crab_name_ok(nm) == 0) { continue; }
+        if (crab_fd_wait >= CRAB_FD_DIRS_MAX) { crab_fd_missed = 1; break; }
+        var n = crab_strcpy_n(to, nm, CRAB_PATH_MAX);
+        if (load8(crab_fd_rel) != 0) { n = crab_join_n(to, CRAB_PATH_MAX, crab_fd_rel, nm); }
+        if (n + crab_cstr_len(crab_fd_root, CRAB_PATH_MAX) >= CRAB_PATH_MAX - 1) { n = 0 - 1; }
+        if (n < 0) { crab_fd_missed = 1; continue; }
+        crab_fd_wait = crab_fd_wait + 1;
+    }
+    return crab_fd_n != from;
+}
+
+# @public — look for `ms` milliseconds, and at least into one folder. 1 = something to draw.
+fn crab_find_tick(ms): i64 {
+    var since = clock_now_ms();
+    var changed = crab_find_step();
+    while (crab_fd_state == CRAB_FD_LOOKING) {
+        if (clock_now_ms() - since >= ms) { break; }
+        changed = changed | crab_find_step();
+    }
+    return changed;
+}
+
+# @public — what the pane says when it has no row.
+fn crab_find_pane_state(): i64 {
+    if (crab_fd_n > 0) { return CRAB_PANE_OK; }
+    if (crab_fd_state == CRAB_FD_DONE) { return CRAB_PANE_NOTHING; }
+    return CRAB_PANE_LOOKING;
+}
+
+# @public — where the row `rec` is: its folder at `dir` (CRAB_PATH_MAX bytes) and the name to put the cursor on at `leaf`
+# (CRAB_NAME_MAX). A folder that was found is itself where to go, and `leaf` is "". 1, or 0 for a path that is too long.
+fn crab_find_place(dir, leaf, root, rec): i64 {
+    store8(leaf, 0);
+    if (crab_join_n(dir, CRAB_PATH_MAX, root, rec) < 0) { return 0; }
+    if (load8(rec + CRAB_REC_TYPE) == CRAB_KIND_DIR) { return 1; }
+    crab_leaf_name(dir, leaf, CRAB_NAME_MAX);
+    return crab_step_path(dir, dir, 1);
+}
+
+# ---- the keys -------------------------------------------------------------------------------
+
+enum CrabFindKey {
+    CRAB_FK_NONE = 0;        # not one of its keys
+    CRAB_FK_END  = 1;        # back to the folder
+    CRAB_FK_GO   = 2;        # to where the row is
+    CRAB_FK_EAT  = 3;        # refused, and it says so
+    CRAB_FK_KEEP = 4;        # out of the field, to what was found
+    CRAB_FK_TYPE = 5;        # the field's
+}
+
+# @public — what the key `u` means while the keys go to a pane that shows what was found.
+# ⛔ EVERY VERB THAT CHANGES A FILE IS EATEN, for the reason at the head of this file, and so are the marks, which are for
+# those verbs, and the order, which is the nearest first. The set is `crab_sb_key`'s and `s`.
+# ⚠ Esc ends a transfer first, as everywhere.
+fn crab_find_key(u, op_active): i64 {
+    if (u == 0x29) {
+        if (op_active == 1) { return CRAB_FK_NONE; }
+        return CRAB_FK_END;
+    }
+    if (u == 0x2A) { return CRAB_FK_END; }                       # Backspace: up from what was found is the folder
+    if (u == 0x28) { return CRAB_FK_GO; }
+    if (u == 0x16) { return CRAB_FK_EAT; }                       # s
+    if (crab_sb_key(u, op_active) == CRAB_SBK_EAT) { return CRAB_FK_EAT; }
+    return CRAB_FK_NONE;
+}
+
+# @public — what it means in the field. ⛔ NEVER NONE: a letter that is typed must not be a verb as well.
+fn crab_find_edit_key(u): i64 {
+    if (u == 0x29) { return CRAB_FK_END; }
+    if (u == 0x28) { return CRAB_FK_KEEP; }
+    if (u == 0x2B) { return CRAB_FK_KEEP; }                      # Tab
+    if (u == 0x51) { return CRAB_FK_KEEP; }                      # Down, to the first row
+    return CRAB_FK_TYPE;
+}
+
+# @public — type `u` into the field. 1 = the text is another one now.
+fn crab_find_type(u, shift): i64 {
+    if (u == 0x2A) { return crab_edit_backspace(); }
+    if (u == 0x50) { crab_edit_move(0 - 1); return 0; }
+    if (u == 0x4F) { crab_edit_move(1); return 0; }
+    if (u == 0x4A) { crab_edit_move(0 - CRAB_EDIT_CAP); return 0; }
+    if (u == 0x4D) { crab_edit_move(CRAB_EDIT_CAP); return 0; }
+    var ch = crab_key_char(u, shift);
+    if (ch == 0) { return 0; }
+    return crab_edit_insert(ch);
+}

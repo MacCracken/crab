@@ -77,7 +77,8 @@ this file said "1a shell is in" and named none of this. The order is the canvas'
 | the canvas | crab |
 |---|---|
 | ✅ **the tree sidebar** (1a), 224 px wide | PLACES is a tree of folders, up to 216 px wide |
-| **a toolbar** (1a, 1c, 2a): back, forward, up; the path as steps to click; a field to find by name; List · Grid · Columns · Gallery as a switcher; a button for the preview | none of it. Up is Backspace, the view is `g`, the preview `p`, and the path is text in the pane's header. There is no going back to where one was, and no finding |
+| ✅ **the toolbar** (1a, 2a): back, forward, up; the path as steps to click; a field to find by name; List · Grid · Columns · Gallery as a switcher; a button for the preview | all of it, in a window of 514 by 234 px or more. *Or meaning* is M8. ⚠ 1c's *Sort* and *Filter* buttons are not there: sorting is `s` |
+| ✅ **the end of the path and a button to find with** in a small window (1a, 2a) | in the pane's header |
 | **the sidebar of a small window is a drawer** (1a, 420×560): 270 px over a dimmed pane, opened and gone again | it stands beside the pane and takes two fifths of the width |
 | **the status line counts** (1a, 1c): "9 items · 2 selected · 35.4 KB", "ext2 · 41.2 GB free" | it says the name, size and date of the row under the cursor |
 | **the panes are tabs with their paths** (2a): "~/projects/cyrius 9", "~/media/2026 812", + | the letters A and B, and only where one pane is shown |
@@ -95,8 +96,8 @@ the edge of a marked row where the canvas tints it (operator, 2026-12-29).
 
 ## v1.0 criteria
 
-- [ ] All three canvas directions absorbed — **most of 1a's shell is in** (M1–M4; its tree sidebar since 2026-12-31, its
-      toolbar not: see [the comparison](#what-the-canvas-draws-and-crab-does-not)) and **1c density is in**
+- [ ] All three canvas directions absorbed — **most of 1a's shell is in** (M1–M4; its tree sidebar
+      and its toolbar since 0.13.0; what is missing is [the comparison](#what-the-canvas-draws-and-crab-does-not)) and **1c density is in**
       (M5–M6; ✅ **columns closed at 0.8.8**, the 🦀 button is **0.9.1**); 1b assisted search is M8.
       ⭐ The order the rest of this lands in is [the ladder to 1.0](#the-ladder-to-10--what-ships-next-in-order).
 - [x] Reference coverage ≥ 80 % — **89 %** (2026-09-13; 87 % at 0.7.7). ⚠ It has fallen below the line twice
@@ -106,7 +107,7 @@ the edge of a marked row where the canvas tints it (operator, 2026-12-29).
       that drops below the floor fails before anyone has to remember to look. ⚠ The floor was 85
       until 0.10.5: cyrius 6.6.8 made the tool honest (it reads `public fn` and whole files) and the
       unchanged tree read 82 %; with `render_test` in the corpus (`[coverage] programs`) it was
-      84 % (347/413), and it is **83 %** (389/466 at 0.12.0, 388/467 with the window on cylander; 82 %, 417/503, with the tree of folders). The two suites enter
+      84 % (347/413), and it is **83 %** (389/466 at 0.12.0, 388/467 with the window on cylander; 83 %, 465/560, at 0.13.0). The two suites enter
       93 % of the same functions (`--exec`). (Verified the gate can fail: `--min 85` exits 1.)
 - [ ] `docs/benchmarks.md` captured from a real bench harness. ⚠ **Half done**: `tests/crab.bcyr`
       no longer times `bench_noop` — it measures the sort at the cap, at 256 and at the real iron
@@ -270,15 +271,15 @@ Everything else in M1–M6 is done. These are the survivors, each with its reaso
 | ✅ | **0.12.1 · One window library** | *(a repair)* a window larger than the system has a buffer for shows a smaller picture and not the old one; Shift and a held arrow key are let go of when another window takes the keyboard | — | **shipped** ⭐ *the window is cylander's, as in puka, jalwa and thoth* |
 | ✅ | **0.12.2 · The desktop's colours** | *(a repair)* crab is in the desktop's theme; a marked file has a bar at its left and is seen under the cursor; the accent is on what the next key goes to, a question included | — | **shipped** ⭐ *every frame held to it: 708 assertions on the pixels, in four themes* |
 | ✅ | **0.10.3 · Names measured by character** | **see a non-ASCII name cut where it should be** — `Über.txt` fits an eight-cell column unmarked, `—` is one cell, and a cut never strands half a character before the `~` | — | **shipped** ⭐ *one reader (`crab_char_adv` = `dh_text_decode` + the draw's per-arm advance) for both loops; the fixture face grew a mapped `Ü` because an all-`.notdef` face could not tell the scalar from its lead byte* · ⭐ *and the release ships under `CYRIUS_DCE=1` — 878,376 B on the target* |
-| ◐ | **built, not cut · A tree of folders** | **open the folders of a place in the sidebar**, go to one with a click or Enter, and see there where the pane is | ✅ dhancha 0.16.0's TREE | the operator gives it a number |
-| | **0.13.0 · Assisted search** (M8) | ask in words and get ranked results that say **why** they matched | ⭐ **daimon ranks files and says why** — by words, and since 2.5.6 by meaning when it is given a word-vector table; ⛔ no such table ships with agnos · ⛔ and every M7 gate above | the query bar, the MATCH column, WHY IT MATCHED / APPEARS IN, dupes-in-set, and `SAVE AS → Smart folder…` |
+| ✅ | **0.13.0 · The tree and the toolbar** | **open the folders of a place in the sidebar** and see there where the pane is; **go back and forward**; press a step of the path; **find a file by its name** below a folder; choose a view with the mouse | — | **shipped** ⭐ *what 1a drew and this file had struck out: dhancha 0.16.0's TREE, and ADR 0002's mode with names for a source* |
+| | **0.14.0 · Assisted search** (M8) | ask in words and get ranked results that say **why** they matched | ⭐ **daimon ranks files and says why** — by words, and since 2.5.6 by meaning when it is given a word-vector table; ⛔ no such table ships with agnos · ⛔ and every M7 gate above | the query bar, the MATCH column, WHY IT MATCHED / APPEARS IN, dupes-in-set, and `SAVE AS → Smart folder…` |
 | ✅ | **0.9.6 · A drag cannot outlive its listing** | *(a fix release)* drag without a drop moving a file a prompt was asking about | — | **shipped** ⛔⛔ *two data-loss defects: no modal gate on the drop, and a row index that outlived its listing* |
 | ✅ | **0.9.7 · H1** | *(a fix release)* cancel a merged copy without losing the folder it merged into | — | **shipped** ⛔⛔⛔ *the oldest confirmed data-loss defect; MEASURED on iron both ways (0/3 → 3/3)* |
 | 🏁 | **1.0.0** | — | every box in [v1.0 criteria](#v10-criteria) | see below |
 
 ⭐⭐ **0.9.x IS COMPLETE AND ALL THREE KNOWN DATA-LOSS DEFECTS ARE CLOSED** — H1 (0.9.7) and the two
 drag defects (0.9.6), each measured on iron both ways. What remains before 1.0 is **0.10.0's
-second half, then 0.13.0**. Both waited on **a daimon surface for files**, filed 2026-09-23, and
+second half, then 0.14.0**. Both waited on **a daimon surface for files**, filed 2026-09-23, and
 daimon 2.5.4 – 2.5.6 added it. ⛔⛆ The ruling (2026-09-14) and
 daimon's agnos build (2.1.7; verified at 2.4.3, 2.4.4, 2.5.0, 2.5.5 and 2.6.0) were each recorded here as the
 last gate in turn; each was necessary and neither was the surface. ⛔ **And the surface is not the last
@@ -386,10 +387,13 @@ across seven. Re-derive the number at the cut; it is the operator's.
 
 ### M8 — Assisted search (the v1.0 surface)
 
-⚠ **0.13.0 on the ladder above** (0.11.0 went to the 6.7.9 pin release and 0.12.0 to whole names in folders), and the
+⚠ **0.14.0 on the ladder above** (0.11.0 went to the 6.7.9 pin release, 0.12.0 to whole names in folders and 0.13.0 to the
+tree and the toolbar), and the
 last feature release before 1.0.
 
-1b, **as a mode over every view**.
+1b, **as a mode over every view**. ⭐ The mode is there since 0.13.0, with names for a source (`src/find.cyr`): the field, the pane that
+shows what was found, Enter to where it is. ⛔ Copy, rename and delete do not work on a found row yet, which ADR 0002 asks for: they
+take a name in a folder, and a found row is a path from one.
 
 - NL query bar (`invoices from last spring, the paid ones`), `⌘K` from anywhere
 - Ranked results with a MATCH column; REFINE facets (Kind · Date · Size · Location)
@@ -439,7 +443,7 @@ last feature release before 1.0.
 | ✅ Proportional text | M5 → **0.9.0, SHIPPED** | ⭐ rekha 0.3.6 added the advance widths; dhancha 0.9.27 consumes them. ⭐ **0.8.8 gave the 9 one reader**, **0.8.10 derived every width from the font** and proved it against a synthetic proportional face. ⛔⛆ **The remaining gate is NOT crab's and this row said "gated on nothing" until 0.8.10 checked**: there is no TrueType face anywhere in the stack and nothing stages one onto the target (**agnos** + an operator licence ruling), and dhancha's scalable draw allocates a full-surface canvas per label per frame outside the arena (**dhancha**). See *What actually blocks 0.9.0*. | 2026-09-13 ⛔ **re-derived — the gate was real and mis-stated** |
 | The 🦀 **glyph** | M6 → later | ⛔⛆ **STILL CLOSED, AND 0.9.0 DID NOT OPEN IT — this row said the face would.** One wall stands: the shipped face has no glyph for U+1F980. Two fell: `dh_draw_text_ink` decodes UTF-8 since dhancha 0.10.4, and rekha reads a cmap past U+FFFF (formats 12 and 13; crab pins 1.3.1). So the crab reaches the cmap and the cmap has nothing; under kashi it draws `?`. ⭐ **The open road is CANVAS**, which crab already ships for thumbnails (`dh_canvas_new(&crab_thumb_draw, pix)`) — an icon is a glyph with no font. **0.9.1 shipped the DOOR** (three filled boxes) and left the crab for whoever wants to bake a bitmap. | 2026-12-26 ⛔ **re-derived again — two of three walls fell, one stands** |
 | Local index · tags · smart folders (and their sidebar rows) | M7 → **0.10.0** | ◐ **daimon's SURFACE EXISTS since 2.5.4** — `/v1/files`: index, tags, ratings, smart folders, whole-content duplicates (the 2026-09-23 filing's items 1–4). daimon builds for agnos (2.6.0). ⛔ **Still gated**: nothing in agnos starts daimon with `--index-root` (**agnos**); no caller auth until daimon 2.7.x (**daimon**, and an operator call on whether to build before it); no HTTP client in crab (**crab**). ⚠ This row said **UNGATED** from 0.10.0 because daimon was *declared*; 0.10.1–0.10.3 said blocked on the *build*; 0.10.4–0.11.0 on the surface. Each was necessary. ⚠ crab must still run WITHOUT daimon: the index is an enrichment. | 2026-12-26 ⭐ **re-derived — the same three gates stand** |
-| Assisted search | M8 → **0.13.0** | ◐ **daimon ranks files with *why*** (`GET /v1/files?q=…`, facets, APPEARS IN, duplicates in the set), by words since 2.5.5 and by meaning since 2.5.6 given `--index-vectors`. ⛔ **No word-vector table ships with agnos** (**agnos**). The query bar and the WHY column are crab's. ⛔ Every M7 gate stands in front of it. | 2026-12-26 ◐ **re-derived — daimon's side is done** |
+| Assisted search | M8 → **0.14.0** | ◐ **daimon ranks files with *why*** (`GET /v1/files?q=…`, facets, APPEARS IN, duplicates in the set), by words since 2.5.5 and by meaning since 2.5.6 given `--index-vectors`. ⛔ **No word-vector table ships with agnos** (**agnos**). The query bar and the WHY column are crab's. ⛔ Every M7 gate stands in front of it. | 2026-12-26 ◐ **re-derived — daimon's side is done** |
 
 ⭐ **Closed gates are not listed.** GRID (dhancha 0.9.25), the menu bar's strip (0.9.26), thumbnails
 (chitra, an operator ruling on price), sidebar PLACES and VOLUMES (agnos `mountlist`#104, minted
@@ -459,7 +463,7 @@ carry stale values rather than 0. ⇒ **Declining to approximate is what got the
 built.** ⛔ *We nearly filed the wrong syscall number: it is `mount`#11, not #23.*
 
 **What is next**: see [the ladder to 1.0](#the-ladder-to-10--what-ships-next-in-order), the single
-ordered answer. ⛔ Both of its remaining feature releases (0.10.0's second half, 0.13.0) sit behind
+ordered answer. ⛔ Both of its remaining feature releases (0.10.0's second half, 0.14.0) sit behind
 M7's three gates; nothing else on the ladder is open.
 
 ## Unfinished from earlier stages — what the 2026-09-02 completeness audit left

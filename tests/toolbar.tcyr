@@ -1,0 +1,350 @@
+# tests/toolbar.tcyr — the bar above the panes: where a pane has been, the path as steps, what fits, and what a press is.
+# HOST. The bar is the production render's; the pictures of it are `render_test` and `tests/accent.tcyr`.
+include "src/app.cyr"
+
+var b_rs = 0;
+var b_buf = 0;
+var b_num = 0;
+var b_cell = 0;
+var b_out = 0;
+
+fn b_eq(a, b): i64 { return crab_streq_n(a, b, CRAB_PATH_MAX); }
+
+# ---- the history ----------------------------------------------------------------------------
+
+fn t_history(): i64 {
+    test_group("back and forward");
+    var h = crab_hist_new();
+    assert_eq(crab_hist_can(h, 0 - 1), 0, "nowhere has been");
+    assert_eq(crab_hist_can(h, 1), 0, "and nothing is ahead");
+    assert_eq(crab_hist_go(h, 0 - 1), 0, "so there is no path");
+    assert_eq(crab_hist_note(h, "/a"), 1, "a place");
+    assert_eq(crab_hist_note(h, "/a"), 0, "still there");
+    assert_eq(crab_hist_can(h, 0 - 1), 0, "the first one has nothing behind it");
+    crab_hist_note(h, "/a/b");
+    crab_hist_note(h, "/a/b/c");
+    assert_eq(crab_hist_can(h, 0 - 1), 1, "back");
+    assert_eq(b_eq(crab_hist_go(h, 0 - 1), "/a/b"), 1, "to the one before");
+    # The pane goes there, and says so on the next turn: that is no new place.
+    assert_eq(crab_hist_note(h, "/a/b"), 0, "going back adds nothing");
+    assert_eq(crab_hist_can(h, 1), 1, "forward");
+    assert_eq(b_eq(crab_hist_go(h, 0 - 1), "/a"), 1, "back again");
+    assert_eq(crab_hist_can(h, 0 - 1), 0, "to the end of it");
+    assert_eq(b_eq(crab_hist_go(h, 1), "/a/b"), 1, "and forward");
+    crab_hist_note(h, "/a/b");
+    crab_hist_note(h, "/x");
+    assert_eq(crab_hist_can(h, 1), 0, "somewhere else: what was ahead is gone");
+    assert_eq(b_eq(crab_hist_go(h, 0 - 1), "/a/b"), 1, "and what is behind is not");
+    crab_hist_go(h, 0 - 1);
+    crab_hist_note(h, "/y");
+    assert_eq(crab_hist_can(h, 1), 0, "all of it, when there was more than one");
+    # The oldest go
+    h = crab_hist_new();
+    var nm = alloc(16);
+    var i = 0;
+    while (i < CRAB_HI_MAX + 5) { crab_strcpy_n(nm, "/", 16); crab_u2s(nm + 1, i); crab_hist_note(h, nm); i = i + 1; }
+    var n = 0;
+    while (crab_hist_can(h, 0 - 1) == 1) { crab_strcpy_n(b_out, crab_hist_go(h, 0 - 1), CRAB_PATH_MAX); n = n + 1; }
+    assert_eq(n, CRAB_HI_MAX - 1, "as many as are kept");
+    assert_eq(b_eq(b_out, "/5"), 1, "and it is the oldest that were dropped");
+    assert_eq(crab_hist_note(0, "/a"), 0, "no history, no harm");
+
+    test_group("coming back up, the cursor is on what one came from");
+    assert_eq(crab_came_from(b_out, "/a", "/a/b/c"), 1, "from two below");
+    assert_eq(b_eq(b_out, "b"), 1, "the one that is in /a");
+    assert_eq(crab_came_from(b_out, "/", "/usr/lib"), 1, "from below the root");
+    assert_eq(b_eq(b_out, "usr"), 1, "usr");
+    assert_eq(crab_came_from(b_out, "/a/b", "/a"), 0, "going down there is none");
+    assert_eq(load8(b_out), 0, "and the name is empty");
+    assert_eq(crab_came_from(b_out, "/a", "/ab/c"), 0, "nor from beside it");
+    assert_eq(crab_came_from(b_out, "/a", "/a"), 0, "nor from the same");
+    return 0;
+}
+
+# ---- the path as steps ----------------------------------------------------------------------
+
+# Is the step `up` levels above `path` called `want`? `want` 0: there is none.
+fn b_step(path, home, up, want): i64 {
+    var got = crab_step_label(b_out, path, home, up) > 0;
+    if (want == 0) { return got == 0; }
+    if (got == 0) { return 0; }
+    return b_eq(b_out, want);
+}
+
+fn t_steps(): i64 {
+    test_group("the path as steps");
+    crab_set_frame_font(0);
+    assert_eq(crab_step_path(b_out, "/a/b/c", 0), 1, "where one is");
+    assert_eq(b_eq(b_out, "/a/b/c"), 1, "is step 0");
+    crab_step_path(b_out, "/a/b/c", 2);
+    assert_eq(b_eq(b_out, "/a"), 1, "two up");
+    assert_eq(crab_step_path(b_out, "/a/b/c", 3), 1, "three up");
+    assert_eq(b_eq(b_out, "/"), 1, "is the root");
+    assert_eq(crab_step_path(b_out, "/a/b/c", 4), 0, "and there is nothing above it");
+    assert_eq(crab_step_path(b_out, "/", 1), 0, "from there neither");
+    assert_eq(crab_step_path(b_out, "a/b", 1), 1, "a path from nowhere");
+    assert_eq(crab_step_path(b_out, "abc/def", 2), 0, "ends at its first name");
+    assert_eq(crab_step_path(b_out, "", 0), 0, "and none at all has no step");
+    assert_eq(b_step("/home/u/x/y", "/home/u", 0, "y"), 1, "the last one by its name");
+    assert_eq(b_step("/home/u/x/y", "/home/u", 1, "x"), 1, "x");
+    assert_eq(b_step("/home/u/x/y", "/home/u", 2, "~"), 1, "home is ~");
+    assert_eq(b_step("/home/u/x/y", "/home/u", 3, 0), 1, "and the first of them");
+    assert_eq(b_step("/home/u", "/home/u", 0, "~"), 1, "home itself");
+    assert_eq(b_step("/home/u", "/home/u", 1, 0), 1, "alone");
+    assert_eq(b_step("/home", "/home/u", 0, "home"), 1, "above it the names again");
+    assert_eq(b_step("/home", "/home/u", 1, "/"), 1, "up to the root");
+    assert_eq(b_step("/home/us/x", "/home/u", 1, "us"), 1, "a name that begins like it is not home");
+    assert_eq(b_step("/x", "/", 1, "/"), 1, "a home that is the root is the root");
+    assert_eq(b_step("/x", 0, 1, "/"), 1, "and there may be none");
+
+    # What fits
+    var all = 4 * CRAB_TB_STEP_PAD + 9 * (1 + 8 + 6 + 3) + 3 * crab_step_sep_w();
+    assert_eq(crab_steps_fit("/h/projects/cyrius/src", "/h", all), 4, "~ / projects / cyrius / src, to the pixel");
+    assert_eq(crab_steps_fit("/h/projects/cyrius/src", "/h", all - 1), 2, "one less: … takes the place of two, for it has to fit too");
+    assert_eq(crab_steps_fit("/h/projects/cyrius/src", "/h", 1), 1, "the last one is always there");
+    assert_eq(crab_steps_fit("/", 0, 500), 1, "the root is one step");
+
+    test_group("a path that is too long for its place loses its beginning");
+    crab_path_tail(b_out, "/a/b", 500);
+    assert_eq(b_eq(b_out, "/a/b"), 1, "one that fits is whole");
+    crab_path_tail(b_out, "/projects/cyrius/docs/development", 17 * 9);
+    assert_eq(b_eq(b_out, "…/development"), 1, "the end says where one is");
+    crab_path_tail(b_out, "/projects/cyrius/docs/development", 18 * 9);
+    assert_eq(b_eq(b_out, "…/docs/development"), 1, "with as much before it as there is room for");
+    crab_path_tail(b_out, "/projects/development", 8 * 9);
+    assert_eq(b_eq(b_out, "…/devel~"), 1, "and says when the name itself is cut");
+    crab_path_tail(b_out, "/averylongname", 5 * 9);
+    assert(crab_text_w(b_out) <= 5 * 9, "never longer than its place");
+    return 0;
+}
+
+# ---- the views ------------------------------------------------------------------------------
+
+fn t_views(): i64 {
+    test_group("g goes along the bar");
+    var m = CRAB_VIEW_LIST;
+    m = crab_view_next(m);
+    assert_eq(m, CRAB_VIEW_GRID, "List, Grid");
+    m = crab_view_next(m);
+    assert_eq(m, CRAB_VIEW_COLUMNS, "Columns");
+    m = crab_view_next(m);
+    assert_eq(m, CRAB_VIEW_GALLERY, "Gallery");
+    m = crab_view_next(m);
+    assert_eq(m, CRAB_VIEW_LIST, "and round");
+    assert_eq(crab_view_next(77), CRAB_VIEW_LIST, "from no view to the first");
+    assert_eq(b_eq(crab_view_label(crab_view_at(2)), "Columns"), 1, "the canvas has Columns third");
+    assert_eq(crab_tool_key(CRAB_TL_BACK), 0x2F, "back is [");
+    assert_eq(crab_tool_key(CRAB_TL_FORWARD), 0x30, "forward is ]");
+    assert_eq(crab_tool_key(CRAB_TL_UP), 0x2A, "up is Backspace");
+    assert_eq(crab_tool_key(CRAB_TL_FIND), 0x38, "find is /");
+    assert_eq(crab_tool_key(CRAB_TL_PREVIEW), 0x13, "the preview is p");
+    assert_eq(crab_tool_key(CRAB_TL_VIEW + CRAB_VIEW_GRID), 0, "a view is none of them");
+    assert_eq(crab_tool_key(CRAB_TL_STEP + 1), 0, "nor a step");
+    return 0;
+}
+
+# ---- the bar on the screen ------------------------------------------------------------------
+
+fn b_frame(s, path, view, solo_pane): i64 {
+    store64(b_cell, 0);
+    crab_rs_pane(b_rs, 0, b_buf, 3, path, b_num, b_num, CRAB_PANE_OK, 0, 0, b_cell);
+    crab_rs_pane(b_rs, 1, b_buf, 3, "/other/pane", b_num, b_num, CRAB_PANE_OK, 0, 0, b_cell);
+    crab_rs_view(b_rs, view);
+    crab_rs_chrome(b_rs, solo_pane, 0, 0, 0, 0, 0, "");
+    return crab_render(s, 0, b_rs);
+}
+
+# The first x at which a press at height `y` is `tool`, or -1; and how many of them there are.
+var b_n = 0;
+fn b_find(tool, w, y): i64 {
+    var x = 0;
+    var first = 0 - 1;
+    b_n = 0;
+    while (x < w) {
+        if (crab_tool_hit(x, y) == tool) { if (first < 0) { first = x; } b_n = b_n + 1; }
+        x = x + 1;
+    }
+    return first;
+}
+
+fn t_bar(): i64 {
+    test_group("the bar: what is where, and what a press on it is");
+    var s = dh_surface_new(1280, 768);
+    crab_rs_reset(b_rs);
+    crab_rs_bar(b_rs, "/h", 1, 1);
+    b_frame(s, "/h/projects/cyrius/src", CRAB_VIEW_GRID, 0);
+    var bar = crab_toolbar_widget();
+    assert(bar != 0, "there is one");
+    assert_eq(dh_widget_h(bar), CRAB_TB_H, "of its height");
+    assert_eq(dh_widget_y(bar), 0, "at the top");
+    assert_eq(dh_widget_w(bar), 1280, "as wide as the window");
+    assert_eq(dh_widget_y(crab_lhdr), CRAB_TB_H, "and the panes are below it");
+    assert_eq(dh_widget_y(crab_pane_widget(0)) + dh_widget_h(crab_pane_widget(0)), 768 - 24, "down to the status line");
+    # From left to right, as the canvas has them
+    var at = 0 - 1;
+    var order = 0;
+    var want: i64[13];
+    want[0] = CRAB_TL_BACK; want[1] = CRAB_TL_FORWARD; want[2] = CRAB_TL_UP;
+    want[3] = CRAB_TL_STEP + 3; want[4] = CRAB_TL_STEP + 2; want[5] = CRAB_TL_STEP + 1; want[6] = CRAB_TL_STEP;
+    want[7] = CRAB_TL_FIND;
+    want[8] = CRAB_TL_VIEW + CRAB_VIEW_LIST; want[9] = CRAB_TL_VIEW + CRAB_VIEW_GRID;
+    want[10] = CRAB_TL_VIEW + CRAB_VIEW_COLUMNS; want[11] = CRAB_TL_VIEW + CRAB_VIEW_GALLERY;
+    want[12] = CRAB_TL_PREVIEW;
+    var i = 0;
+    while (i < 13) {
+        var x = b_find(want[i], 1280, 17);
+        if (x > at) { order = order + 1; }
+        assert(b_n >= 18, "wide enough to hit");
+        at = x;
+        i = i + 1;
+    }
+    assert_eq(order, 13, "all of them, in the canvas's order");
+    b_find(CRAB_TL_FIND, 1280, 17);
+    assert_eq(b_n, CRAB_TB_FIND_W, "the field is as wide as the canvas's");
+    assert_eq(crab_tool_hit(600, 17), CRAB_TL_NONE, "between them there is nothing");
+    assert_eq(crab_tool_hit(b_find(CRAB_TL_BACK, 1280, 17) + 5, 300), CRAB_TL_NONE, "nor below the bar");
+    # A press on the bar is the bar's, and not the pane's
+    var hb = alloc(16);
+    assert_eq(crab_hit(b_find(CRAB_TL_UP, 1280, 17), 17, hb), 0, "no pane is there");
+    assert_eq(crab_pointer_action(CRAB_BTN_LEFT, 0, 0, 0 - 1, 0, 0 - 1, 0 - 1, 0 - 1, 0, 2), CRAB_PA_TOOL, "left is a press on it");
+    assert_eq(crab_pointer_action(CRAB_BTN_LEFT, 0, 0, 0 - 1, 0, 0 - 1, 0 - 1, 0 - 1, 1, 2), CRAB_PA_TOOL, "though it is in a pane's header");
+    assert_eq(crab_pointer_action(CRAB_BTN_RIGHT, 0, 0, 0 - 1, 0, 0 - 1, 0 - 1, 0 - 1, 1, 2), CRAB_PA_NONE, "right is none, and no menu of the pane");
+    assert_eq(crab_pointer_action(CRAB_BTN_LEFT, 1, 0, 0 - 1, 0, 0 - 1, 0 - 1, 0 - 1, 0, 2), CRAB_PA_NONE, "nothing under a question");
+    assert_eq(crab_pointer_action(CRAB_BTN_LEFT, 0, 1, 0 - 1, 0, 0 - 1, 0 - 1, 0 - 1, 0, 2), CRAB_PA_DISMISS, "and an open menu is closed first");
+    assert_eq(crab_pointer_action(CRAB_BTN_LEFT, 0, 0, 0 - 1, 0, 0 - 1, 0 - 1, 0 - 1, 0, 1), CRAB_PA_DOOR, "the door is still the door");
+
+    # The strip of the views is as wide as its words and its edge, and each part answers for itself.
+    var strip = dh_widget_parent(dh_hit_test(bar, b_find(CRAB_TL_VIEW, 1280, 17), 17));
+    assert_eq(dh_widget_w(strip), crab_views_w(), "as wide as its four words");
+    assert_eq(crab_tool_in(strip, dh_widget_x(strip) + 9, 17), CRAB_TL_VIEW + CRAB_VIEW_LIST, "List is its first");
+    assert_eq(crab_tool_in(strip, 10, 17), CRAB_TL_NONE, "what is beside it is not its own");
+    assert_eq(crab_tool_in(0, 10, 17), CRAB_TL_NONE, "and nothing is in none");
+    b_find(CRAB_TL_STEP, 1280, 17);
+    assert_eq(b_n, crab_step_w("src"), "a step is as wide as its word and the air around it");
+
+    test_group("what a header says of a find");
+    crab_ffound = 12;
+    crab_flooking = 0;
+    crab_found_label(b_out, "/a/b", 500);
+    assert_eq(b_eq(b_out, "12 found in /a/b"), 1, "when it is done");
+    crab_flooking = 1;
+    crab_found_label(b_out, "/a/b", 500);
+    assert_eq(b_eq(b_out, "12 so far in /a/b"), 1, "and before");
+    crab_found_label(b_out, "/projects/cyrius/docs", 20 * 9);
+    assert(crab_text_w(b_out) <= 20 * 9, "in the room there is");
+    crab_flooking = 0;
+
+    test_group("~ is the place called Home, wherever the places are now");
+    var pl = alloc(2 * CRAB_PLACE_SZ);
+    memset(pl, 0, 2 * CRAB_PLACE_SZ);
+    crab_strcpy_n(pl, "Home", CRAB_PLACE_LABEL_MAX);
+    crab_strcpy_n(pl + CRAB_PLACE_PATH, "/home/u", CRAB_PATH_MAX);
+    crab_strcpy_n(pl + CRAB_PLACE_SZ, "Root", CRAB_PLACE_LABEL_MAX);
+    crab_strcpy_n(pl + CRAB_PLACE_SZ + CRAB_PLACE_PATH, "/", CRAB_PATH_MAX);
+    assert_eq(b_eq(crab_places_home(pl, 2), "/home/u"), 1, "Home");
+    assert_eq(crab_places_home(pl + CRAB_PLACE_SZ, 1), 0, "without one there is no ~");
+    assert_eq(crab_places_home(pl, 0), 0, "nor without places");
+
+    test_group("the bar shows the pane that is driven");
+    b_frame(s, "/h/projects/cyrius/src", CRAB_VIEW_LIST, 1);
+    assert_eq(b_find(CRAB_TL_STEP + 3, 1280, 17), 0 - 1, "the other pane's path");
+    assert(b_find(CRAB_TL_STEP + 2, 1280, 17) > 0, "/ other / pane");
+
+    test_group("where the bar has no room");
+    var fits = 0;
+    var w = 100;
+    var wrong = 0;
+    while (w < 1500) {
+        crab_set_frame_font(0);
+        if (crab_bar_fit(w, 768) == 1) {
+            fits = fits + 1;
+            if (crab_bar_room(w) - crab_bar_find_w(w) < CRAB_TB_PATH_CHARS * crab_char_w()) { wrong = wrong + 1; }
+            if (crab_bar_find_w(w) > CRAB_TB_FIND_W) { wrong = wrong + 1; }
+        } elif (fits > 0) { wrong = wrong + 1; }
+        w = w + 1;
+    }
+    assert(fits > 800, "it is there from some width on");
+    assert_eq(wrong, 0, "and never without room for the path");
+    assert_eq(crab_bar_fit(420, 560), 0, "not in the canvas's small window");
+    assert_eq(crab_bar_fit(1280, 220), 0, "nor in one that is too low for rows below it");
+    var small = dh_surface_new(420, 560);
+    b_frame(small, "/h/projects/cyrius/docs/development/issues/archived", CRAB_VIEW_LIST, 0);
+    assert_eq(crab_toolbar_widget(), 0, "none is built there");
+    assert_eq(dh_widget_y(crab_lhdr), 0, "and the pane loses no height");
+    var fx = b_find(CRAB_TL_FIND, 420, 14);
+    assert_eq(b_n, CRAB_TB_BTN, "its header has the button to find with");
+    assert(fx > 380, "at the right");
+    assert_eq(b_eq(dh_widget_text(dh_widget_next_sibling(crab_switcher_widget())), "…/cyrius/docs/development/issues/archived"), 0,
+      "beside the path");
+    assert_eq(b_eq(dh_widget_text(dh_widget_next_sibling(crab_switcher_widget())), "…/docs/development/issues/archived"), 1,
+      "of which the end is seen");
+    crab_rs_find(b_rs, 0, 0, 1, 0, 0);
+    crab_edit_start("abc");
+    b_frame(small, "/h/projects", CRAB_VIEW_LIST, 0);
+    b_find(CRAB_TL_FIND, 420, 14);
+    assert(b_n > 300, "the field takes the path's place");
+    assert_eq(dh_focus_get() == crab_find_widget(), 1, "and has the keys");
+    assert_eq(b_eq(dh_widget_text(crab_find_widget()), "abc"), 1, "with what is typed");
+    # ⛔ The words that were looked for can be read when the keys are in the pane and its header is in the accent.
+    crab_rs_find(b_rs, 0, "MMMM", 0, 1, 0);
+    var sds = b_frame(small, "/h/projects", CRAB_VIEW_LIST, 0);
+    var lit = 0;
+    var px = 60;
+    while (px < 200) {
+        var py = 2;
+        while (py < 26) { if (sd_surface_pixel_at(sds, px, py) == dh_theme_ink()) { lit = lit + 1; } py = py + 1; }
+        px = px + 1;
+    }
+    assert_eq(dh_widget_bg(crab_lhdr), dh_theme_accent(), "the header is in the accent");
+    assert(lit > 100, "and the words in the ink of the field");
+    crab_rs_find(b_rs, 0 - 1, 0, 0, 0, 0);
+    b_frame(small, "/h", CRAB_VIEW_LIST, 0);
+    assert_eq(crab_find_widget(), 0, "a frame without it keeps no pointer to it");
+
+    # A menu bar is above it, and a question has the keys before the field.
+    crab_rs_find(b_rs, 0, 0, 1, 0, 0);
+    crab_rs_menubar(b_rs, 0, 0 - 1, 0);
+    b_frame(s, "/h", CRAB_VIEW_LIST, 0);
+    assert_eq(dh_widget_y(crab_toolbar_widget()), CRAB_MB_H, "below the menu bar, as on the canvas");
+    assert_eq(dh_focus_get() == crab_menubar_widget(), 1, "which has the keys before the field");
+    crab_rs_menubar(b_rs, 0 - 1, 0 - 1, 0);
+    crab_ask("really?");
+    b_frame(s, "/h", CRAB_VIEW_LIST, 0);
+    assert(dh_focus_get() != crab_find_widget(), "and so has a question");
+    crab_clear_notice();
+    crab_rs_find(b_rs, 0 - 1, 0, 0, 0, 0);
+
+    test_group("a frame with the bar costs the heap nothing");
+    b_frame(s, "/h/projects/cyrius/src", CRAB_VIEW_LIST, 0);
+    var heap = alloc_used();
+    i = 0;
+    while (i < 40) {
+        crab_rs_find(b_rs, 0 - (i % 2), 0, i % 2, 0, 0);
+        b_frame(s, "/h/projects/cyrius/src", crab_view_at(i % 2), i % 2);
+        i = i + 1;
+    }
+    assert_eq(alloc_used() - heap, 0, "forty of them, with the field and without");
+    crab_rs_reset(b_rs);
+    return 0;
+}
+
+fn main(): i64 {
+    alloc_init();
+    b_rs = crab_rs();
+    b_out = alloc(CRAB_PATH_MAX);
+    b_buf = alloc(4 * CRAB_REC_SZ);
+    crab_rec_fill(b_buf, "one", 3, CRAB_KIND_DIR);
+    crab_rec_fill(b_buf + CRAB_REC_SZ, "two", 3, CRAB_KIND_FILE);
+    crab_rec_fill(b_buf + 2 * CRAB_REC_SZ, "three", 5, CRAB_KIND_FILE);
+    b_num = alloc(64);
+    memset(b_num, 0, 64);
+    b_cell = alloc(8);
+    t_history();
+    t_steps();
+    t_views();
+    t_bar();
+    return assert_summary();
+}
+
+fn _entry(): i64 { var r = main(); syscall(SYS_EXIT, r); return 0; }
+_entry();

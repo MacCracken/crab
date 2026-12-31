@@ -26,7 +26,8 @@ var a_folders = 0;
 enum Keys {
     K_LEFT = 0; K_RIGHT = 1; K_SIDEBAR = 2; K_BAR = 3;
     K_DROP = 4; K_MENU = 5; K_FIELD = 6; K_QUESTION = 7;
-    K_ALL = 8;
+    K_FIND = 8;
+    K_ALL = 9;
 }
 
 fn a_name(k): i64 {
@@ -37,6 +38,7 @@ fn a_name(k): i64 {
     if (k == K_DROP) { return "a menu of the bar"; }
     if (k == K_MENU) { return "the context menu"; }
     if (k == K_FIELD) { return "the field"; }
+    if (k == K_FIND) { return "the field to find with"; }
     return "the question";
 }
 
@@ -91,7 +93,9 @@ fn a_frame(k, view): i64 {
     if (k == K_BAR) { crab_rs_menubar(a_rs, 1, 0 - 1, 0); }
     if (k == K_DROP) { crab_rs_menubar(a_rs, 1, 1, 0); }
     crab_edit_start("MM_M");
-    crab_rs_chrome(a_rs, k == K_RIGHT, k == K_MENU, 300, 60, 1, k == K_FIELD, "Rename");
+    crab_rs_chrome(a_rs, k == K_RIGHT, k == K_MENU, 300, 100, 1, k == K_FIELD, "Rename");
+    crab_rs_bar(a_rs, "/MMMM", 1, 0);
+    if (k == K_FIND) { crab_rs_find(a_rs, 0, 0, 1, 0, 0); }
     crab_clear_notice();
     if (k == K_QUESTION) { crab_ask("delete MMMM? y = yes"); }
     return crab_render(a_surf, 0, a_rs);
@@ -125,6 +129,7 @@ fn a_there(sds, k): i64 {
     if (k == K_DROP) { return a_in(sds, crab_menu_list(), c); }
     if (k == K_MENU) { return a_in(sds, crab_menu_list(), c); }
     if (k == K_FIELD) { return a_in(sds, crab_field_widget(), c); }
+    if (k == K_FIND) { return a_in(sds, crab_find_widget(), c); }
     return a_count(sds, 0, AH - CRAB_STATUS_H - 2, AW, AH, c);
 }
 

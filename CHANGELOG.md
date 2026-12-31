@@ -2,11 +2,28 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — the places are a tree of folders
+## [0.13.0] — 2026-12-31 — the tree of folders and the toolbar, as the canvas draws them
 
-> "A file manager without a tree view is wrong" (operator, 2026-12-31). The canvas had drawn one from the start.
+> "A file manager without a tree view is wrong" (operator, 2026-12-31). The canvas had drawn one from the start, and a toolbar
+> above it, and neither was in crab.
 
-### What an operator sees
+### What an operator sees — the toolbar
+
+- **A bar above the panes**, when there is room for it: back, forward and up; the path as steps, `~ / projects / cyrius`; a field to find
+  by name; List, Grid, Columns and Gallery; and the preview. Every part of it has a key, too.
+- **Back and forward**, `[` and `]`: each pane remembers the last 32 places it was in, however it got there. Coming back up, the cursor
+  is on the folder one came from.
+- **A press on a step of the path goes there.** Steps that do not fit are behind a `…`, which goes to the nearest of them.
+- **Find by name**, `/`: what one types is looked for below the pane's folder, in the folders in it too, the nearest first, and shows
+  while one types. All of the words have to be in the name, in any order and any case. It is the pane that shows it, so every view does:
+  the name first, then its folder. Enter goes to where it is, with the cursor on it, and Esc brings the folder back.
+  ⚠ Copy, move, rename and delete are refused on what was found, and so are the marks: Enter first. A pane shows 1024 at most, and crab says
+  when that is not all.
+- **In a small window there is no bar**, as on the canvas. The header of the pane has a button to find with, and no row is lost.
+- **A path too long for a header loses its beginning**, `…/docs/development`. It lost its end, which is what says where one is.
+- **`g` goes along the bar**: list, grid, columns, gallery. Columns was after the gallery.
+
+### What an operator sees — the tree of folders
 
 - **A place opens.** Each one in the sidebar has an arrow, and so has each folder below it: a click on the arrow, or Right, shows
   the folders that are in it. A second one, or Left, closes it.
@@ -28,9 +45,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - dhancha 0.15.0 → 0.16.0, which has the TREE.
 - `src/folders.cyr` is new: the list of the folders, and where the cursor is in it. It reads nothing. `crab_ft_read` and what calls
   it are in `src/app.cyr`. No folder is read while a frame is drawn, and a frame with the tree costs the heap 0 B.
+- `src/toolbar.cyr`, `src/find.cyr` and `src/history.cyr` are new: the bar, the find, and where a pane has been. A find reads one folder
+  after another on the idle tick, for 8 ms at most, through the reader of the tree, and holds the rows in the pane's own listing
+  ([ADR 0002](docs/adr/0002-semantic-find-is-a-mode.md)). It keeps no index.
+- A click in the sidebar goes through the one navigator that Enter and `Go` use, and has no copy of it any more.
+- `crab_look_path` is `crab_fs_path` for what only looks at a file, and takes a path from the folder, each part of it checked. The verbs
+  that write still take a name and nothing else.
 - `crab_rs_sidebar` takes the folders where it took a row. `crab_sb_row_kind`, `crab_sb_step`, `crab_sb_here` and the others that
   counted the rows of the flat list are gone.
-- Under `CYRIUS_DCE=1` 354,376 → **375,096 B** on Linux, 605,272 → **634,280 B** on agnos. 8,216 of each is dhancha 0.16.0.
+- Under `CYRIUS_DCE=1` 354,376 → **387,696 B** on Linux, 605,272 → **659,392 B** on agnos. 8,216 of each is dhancha 0.16.0.
 
 ### Corrected
 
@@ -39,10 +62,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Tests
 
-`tests/folders.tcyr` is new, 193 assertions over real folders: the list, the reading, the mouse, the keys, the volumes, where the pane is, what
-changed on the disk, and what a frame costs. `render_test` is 64 checks, from 55. Of 37 faults put in on purpose 36 make one of them fail,
-and the last changes nothing one can see. Under QEMU (agnos 1.59.1) the keys, the mouse, the wheel and a folder made with `n` do what they
-do on the host.
+New are `tests/folders.tcyr` (193 assertions), `tests/toolbar.tcyr` (133) and `tests/find.tcyr` (120); the first and the last work on real
+folders. `tests/accent.tcyr` has the field to find with among what can have the keys, 772 from 708, and `render_test` is 78 checks, from 55.
+`tests/crab.tcyr` is 2499, from 2590: what was about the rows of the flat list is gone. Of 76 faults put in on purpose 75 make one of them fail, and
+the last changes nothing one can see. ⭐ Under QEMU (agnos 1.59.1) the tree, the bar and the find were worked by key and by mouse. That is
+where it showed that the words in the field could not be read once the keys were in the pane; they can now, and a test holds it.
 
 ## [0.12.2] — 2026-12-29 — the desktop's colours, and where the keys go
 

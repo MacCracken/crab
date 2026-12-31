@@ -1,9 +1,8 @@
-# Handoff — **0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
+# Handoff — **0.13.0: the tree of folders and the toolbar, as the canvas draws them. 0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-12-31: the places are a tree of folders. Built, and not cut: `VERSION` reads 0.12.2 until the operator gives it a
-> number.** The CHANGELOG has it under *Unreleased*.
+> ⭐⭐ **2026-12-31. `VERSION` reads 0.13.0 and the CHANGELOG header agrees.**
 >
-> ## Not cut yet — the places are a tree of folders
+> ## 0.13.0 — the tree of folders and the toolbar, as the canvas draws them
 >
 > ⛔⛔ **Do not take it out again.** These files said for four months that crab needs no tree because a flat list was enough.
 > The canvas draws one (1a, *"tree sidebar"*), and the operator says a file manager without one is wrong. Read
@@ -21,7 +20,18 @@
 > - **`crab_ft_*` runs on Linux too**, over the walk's reader, so `tests/folders.tcyr` opens real folders.
 > - ⛔ **`dhancha` >= 0.16.0.**
 >
-> ⚠ **Not on the target**: a tree of thousands of folders, and Shift with the wheel (sideways). Both are tested on the host.
+> - **The bar is `src/toolbar.cyr`, and a press on a part of it is that part's key** (`crab_tool_key`); a view and a step file what
+>   they are. Its userdata says what a widget is, for the picture and for the press. It is there when `crab_bar_fit` says so.
+> - **A pane that goes somewhere tells nobody.** `crab_hist_note` is asked with its path on every turn of the loop, as the tree is
+>   before every frame. ⇒ A new way to go somewhere files `synth_goto` and is done.
+> - **A find is in the pane's own listing.** `crab_readdir_into` tells `src/find.cyr` when it overwrites one, and then the find starts
+>   again, or ends when the pane is elsewhere. ⛔ A name there may be a path from the pane's folder: `crab_look_path` for what looks at the
+>   file, and never `crab_fs_path` with a loosened check for what writes.
+> - **`find_edit` is a third thing that takes every key**, beside the edit sheet and a question, and a question comes first.
+>
+> ⚠ **Not on the target**: a tree of thousands of folders, a find that goes on for seconds, and Shift with the wheel (sideways). All are
+> tested on the host. ⚠ **And no bar in crab's own window there**: it opens at 380x220, and dragging its corner in QEMU did not resize it (the
+> launcher was open, and the grip was not looked into). The bar was seen on the target in a build that opens at 940x520.
 > ⚠ A screendump can catch the compositor half way through a frame, with a row of the old one at the edge. Take it again.
 
 > **2026-12-29, 0.12.2.**
@@ -139,7 +149,7 @@
 > the next change should know.
 >
 > ⚠ **0.11.0 was the ladder's number for Assisted search (M8)** until the operator gave it to the
-> 6.7.9 pin release; M8 reads `0.13.0 · Assisted search` now. The order did not move.
+> 6.7.9 pin release; M8 reads `0.14.0 · Assisted search` now. The order did not move.
 >
 > ## ⭐⭐ M7 / M8: DAIMON'S SIDE EXISTS — AND FOUR OTHER GATES STILL STAND
 >
@@ -165,7 +175,7 @@
 > ⇒ The filing: `daimon/docs/development/issues/archive/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md`
 > (crab's copy: `docs/development/issues/archived/2026-09-23-daimon-has-no-file-index-tags-or-ranked-search.md`).
 > ⚠ **The release numbers are the operator's**: M7's ladder row is `0.10.0 · The index` (half shipped,
-> duplicates), and Assisted search is 0.13.0. Whether M8 ships ranked by words, labelled so,
+> duplicates), and Assisted search is 0.14.0. Whether M8 ships ranked by words, labelled so,
 > or waits for a table is the operator's call too.
 > ⛔ crab still ships no crab-side indexer (it would silo the shared index) and no "unavailable" rows
 > (the VOLUMES rule). It must run without daimon: the index is an enrichment.

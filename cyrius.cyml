@@ -17,8 +17,8 @@ output = "crab"
 # ⭐ cyrius 6.6.17's P5-A: a RUN program joins `cyrius coverage`'s corpus. `render_test` is crab's
 # RUN program over the laid-out render path (CI runs it), so what it names counts, and its own four
 # harness fns stop counting as uncovered source: 344/417 (82 %) → 347/413 (84 %) when it joined.
-# 389/466 (83 %) at 0.12.0; `cyrius coverage --exec` counts 434/466 (93 %) entered by the two suites. 417/503 (82 %) with
-# the tree of folders.
+# 389/466 (83 %) at 0.12.0; `cyrius coverage --exec` counts 434/466 (93 %) entered by the two suites. 465/560 (83 %)
+# at 0.13.0.
 [coverage]
 programs = ["src/render_test.cyr"]
 

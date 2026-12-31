@@ -24,20 +24,28 @@
 
 ## Version
 
-**`VERSION` reads `0.12.2`** and the CHANGELOG header agrees, 2026-12-29. The commit, the tag and the push are the
+**`VERSION` reads `0.13.0`** and the CHANGELOG header agrees, 2026-12-31. The commit, the tag and the push are the
 operator's: re-run `git describe --tags` and `git log --oneline -3` before restating this.
 
-⭐⭐ **BUILT AND NOT CUT, 2026-12-31 — the places are a tree of folders.** The number is the operator's, and `VERSION` still
-reads 0.12.2. A place opens in the sidebar and shows the folders in it, and so on down; a click on a name, or Enter, sends the
+**0.13.0 contents — the tree of folders and the toolbar, as the canvas draws them.**
+⭐ **The tree.** A place opens in the sidebar and shows the folders in it, and so on down; a click on a name, or Enter, sends the
 active pane there, and the folder that pane is in is always the one marked. `src/folders.cyr` is the list, `crab_ft_*` in
 `src/app.cyr` reads the disk for it, dhancha 0.15.0 → **0.16.0** draws it. A folder is read when it is opened, on the way to where
 a pane went, and on the idle tick when a listing or a write of crab's may have changed it; never while a frame is drawn. VOLUMES
 stay below it with their bars. The sidebar is up to 216 px wide, from 90.
-Host **375,096 B**, agnos **634,280 B** under DCE; dhancha 0.16.0 alone is +8,216 of both. **2499 / 0, 193 / 0** (`tests/folders.tcyr`,
-new)**, 708 / 0, 330 / 0 and 162 / 0**, render_test **64**. The 91 that `tests/crab.tcyr` has fewer were about the flat list's row numbers.
-37 faults put in on purpose: 36 make a suite fail, and the last changes nothing one can see (`crab_render` asks for the row again).
-⭐ **On the target** (QEMU, agnos 1.59.1, the DCE binary): opening, closing and going by key and by mouse, the wheel, a held Down,
-on to the volumes and back, and a folder made with `n` that the idle tick then read. No faults.
+⭐ **The toolbar** (`src/toolbar.cyr`): back, forward and up (`src/history.cyr`, 32 places a pane), the path as steps, the field to
+find by name, the four views, the preview. In a window too small for it the pane's header has a button to find with.
+⭐ **Find by name** (`src/find.cyr`) is ADR 0002's mode, with names for a source: what is found below the pane's folder stands in the
+pane's own listing, so every view shows it. One folder after another on the idle tick, 8 ms at most. ⛔ The verbs that change a file
+are refused on such a row, because they take a name and `crab_name_ok` refuses a `/`. That guard is not to be loosened for it: M8 has
+to give them the folder and the name apart.
+Host **387,696 B**, agnos **659,392 B** under DCE; dhancha 0.16.0 alone is +8,216 of both. **2499 / 0; 193 / 0, 133 / 0 and 120 / 0**
+(`tests/folders.tcyr`, `tests/toolbar.tcyr`, `tests/find.tcyr`, new)**; 772 / 0, 330 / 0 and 162 / 0**, render_test **78**. 76 faults put in on
+purpose: 75 make a suite fail, and the last changes nothing one can see.
+⭐ **On the target** (QEMU, agnos 1.59.1, the DCE binary): the tree by key and by mouse, the wheel, a held Down, on to the volumes and
+back, a folder made with `n` that the idle tick then read; `/` with letters, Enter to a file found, Esc back; `[` and `]`; and in a window
+of 940 by 520 every part of the bar by mouse. No faults. ⚠ That window was a build with those two numbers in `main`: the desktop has not
+been seen to resize crab to where the bar is.
 What the canvas draws and crab still does not is a table in [`roadmap.md`](roadmap.md#what-the-canvas-draws-and-crab-does-not).
 
 **0.12.2 contents — the desktop's colours, and where the keys go.** crab draws in the theme that the desktop says it shows. A
@@ -135,7 +143,7 @@ profile is the whole drop**: host **377,312 B**, agnos **642,016 B** under DCE (
 0.10.5; the toolchain alone −64). ⭐ **CI's lock guard is `cyrius deps --locked`**: the old
 `deps` + `--verify` went green over the stale 0.10.5 lock (it rewrites first); `--locked` refuses it.
 ⭐ **`path` is a dev override since 6.7.6** — a default build builds the tag (measured; the lines stay
-commented). ⚠ **0.11.0 was the ladder's number for Assisted search**; M8 reads 0.13.0 now.
+commented). ⚠ **0.11.0 was the ladder's number for Assisted search**; M8 reads 0.14.0 now.
 **2543 / 0**, render_test 55, the 640x220 dump `cmp`-identical to 0.10.5's. QEMU on the DCE agnos
 binary: face, preview (PNG through the new inflate), pointer and button PASS; resize PARTIAL, its QEMU
 ceiling.
@@ -933,7 +941,7 @@ dimension parser and the memoised read behind it — plus the tests, which are t
   entry); CI's own `render_test` step builds it, fails on any `undefined function` in the build
   log, and runs it. Since 0.10.5 it is also in `cyrius coverage`'s corpus (`[coverage] programs`).
 
-⭐ `cyrius coverage` reports **417/503 fns referenced (82 %)** with the tree of folders (388/467 before it, 389/466 at 0.12.0), against a CI floor of 82: room for five new
+⭐ `cyrius coverage` reports **465/560 fns referenced (83 %)** at 0.13.0 (388/467 before it, 389/466 at 0.12.0), against a CI floor of 82: room for seven new
 functions that no test names (370/440 at 0.11.2, 347/413 at 0.10.5 – 0.11.1). `cyrius coverage --exec` counts what the two
 suites actually enter: **434/466 (93 %)**. The tool counts `public fn` and whole files since cyrius 6.6.8.
 ⭐ It reported **137/159 fns referenced (86 %)** at 0.7.5, 6/6 files — **the v1.0
@@ -1624,8 +1632,8 @@ _None — top-level application._
 
 ## Next
 
-⭐ **As of 0.12.2 (2026-12-29), in the order the roadmap's ladder gives them:**
-0. ✅ **`0.12.2 · The desktop's colours`** — this one. ✅ `0.12.1 · One window library` before it. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
+⭐ **As of 0.13.0 (2026-12-31), in the order the roadmap's ladder gives them:**
+0. ✅ **`0.13.0 · The tree and the toolbar`** — this one. ✅ `0.12.2 · The desktop's colours` before it. ✅ `0.12.1 · One window library` before it. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
    directory be repositioned. ✅ `0.11.4 · Whole
    names` before it.
    ✅ `0.11.3 · dhancha 0.12.0` before it.
@@ -1636,7 +1644,7 @@ _None — top-level application._
    buildable end to end: nothing in agnos starts daimon with `--index-root`, the API has no caller auth
    until 2.7.x, and crab has no HTTP client. ⚠ The release number is open: M7's ladder row is 0.10.0
    (half shipped).
-3. **`0.13.0 · Assisted search`** — daimon answers its shape by words, and by meaning (the canvas's *"vector + name
+3. **`0.14.0 · Assisted search`** — daimon answers its shape by words, and by meaning (the canvas's *"vector + name
    match"*) when it is given a word-vector table, which agnos does not ship. Building it by words, labelled
    as such, or waiting for the table is an operator call.
 

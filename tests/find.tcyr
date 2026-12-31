@@ -1,0 +1,334 @@
+# tests/find.tcyr — find by name: what is found below a pane's folder, how it is shown, and what its keys do. HOST, over
+# real folders in build/find.
+#
+# `n_loop` does what the event loop does with it between two events, which only agnos runs.
+include "src/app.cyr"
+
+var n_root = 0;
+var n_buf = 0;                 # the pane's listing
+var n_sizes = 0;
+var n_times = 0;
+var n_count = 0;
+var n_out = 0;
+var n_leaf = 0;
+var n_rs = 0;
+var n_cell = 0;
+var n_bufs = 0;
+var n_at = 0;
+
+fn n_eq(a, b): i64 { return crab_streq_n(a, b, CRAB_PATH_MAX); }
+fn p(rel): i64 {
+    n_at = (n_at + 1) % 4;
+    var b = n_bufs + n_at * CRAB_PATH_MAX;
+    if (load8(rel) == 0) { crab_strcpy_n(b, n_root, CRAB_PATH_MAX); return b; }
+    crab_join_n(b, CRAB_PATH_MAX, n_root, rel);
+    return b;
+}
+fn mk(rel): i64 { return sys_mkdir(p(rel), 0x1ED); }
+fn file(rel): i64 {
+    var fd = sys_open(p(rel), O_WRONLY | O_CREAT | O_TRUNC, 0x1A4);
+    if (fd >= 0) { sys_close(fd); }
+    return fd;
+}
+# Remove a tree without the code under test.
+fn wipe(path): i64 {
+    var raw = alloc(8192);
+    var child = alloc(512);
+    var fd = sys_open(path, O_RDONLY, 0);
+    if (fd < 0) { return 0; }
+    var got = sys_getdents64(fd, raw, 8192);
+    while (got > 0) {
+        var off = 0;
+        while (off < got) {
+            var nm = raw + off + 19;
+            if ((crab_streq_n(nm, ".", 3) == 0) && (crab_streq_n(nm, "..", 4) == 0)) {
+                crab_join_n(child, 512, path, nm);
+                if (load8(raw + off + 18) == 4) { wipe(child); } else { sys_unlink(child); }
+            }
+            off = off + (load8(raw + off + 16) | (load8(raw + off + 17) << 8));
+        }
+        got = sys_getdents64(fd, raw, 8192);
+    }
+    sys_close(fd);
+    sys_rmdir(path);
+    return 0;
+}
+
+fn begin(q): i64 { n_count = 0; return crab_find_begin(0, n_root, n_buf, n_sizes, n_times, q, 0); }
+fn n_loop(): i64 { while (crab_find_state() == CRAB_FD_LOOKING) { crab_find_step(); } n_count = crab_find_count(); return n_count; }
+fn find(q): i64 { if (begin(q) == 0) { return 0 - 1; } return n_loop(); }
+fn row(i): i64 { return n_buf + i * CRAB_REC_SZ; }
+fn is(i, name): i64 { return n_eq(row(i), name); }
+fn kind(i): i64 { return load8(row(i) + CRAB_REC_TYPE); }
+
+# ---- what matches ---------------------------------------------------------------------------
+
+fn t_hits(): i64 {
+    test_group("what a name has to have");
+    assert_eq(crab_find_hits("inv", "Invoice.pdf"), 1, "the letters, whatever the case");
+    assert_eq(crab_find_hits("INV", "my-invoice"), 1, "anywhere in it");
+    assert_eq(crab_find_hits("ice.pdf", "Invoice.pdf"), 1, "up to its end");
+    assert_eq(crab_find_hits("invoices", "Invoice.pdf"), 0, "all of them");
+    assert_eq(crab_find_hits("2026 inv", "invoice-2026-04.pdf"), 1, "of two words both, in any order");
+    assert_eq(crab_find_hits("2025 inv", "invoice-2026-04.pdf"), 0, "and not one of them");
+    assert_eq(crab_find_hits("  inv ", "invoice"), 1, "spaces around them are nothing");
+    assert_eq(crab_find_hits("", "invoice"), 0, "no word finds nothing");
+    assert_eq(crab_find_hits("   ", "invoice"), 0, "nor do spaces");
+    assert_eq(crab_find_hits("a", ""), 0, "and nothing has no letter");
+    return 0;
+}
+
+# ---- what is found --------------------------------------------------------------------------
+
+fn t_find(): i64 {
+    test_group("below the folder, the nearest first, by name in each");
+    assert_eq(find("note"), 5, "five of them");
+    assert_eq(is(0, "Notes"), 1, "a folder first, as in a pane");
+    assert_eq(kind(0), CRAB_KIND_DIR, "that is one");
+    assert_eq(is(1, "a-note.txt"), 1, "then the files here");
+    assert_eq(is(2, "note.txt"), 1, "by name");
+    assert_eq(is(3, "Notes/old-note.txt"), 1, "then one folder down, by the path from here");
+    assert_eq(kind(3), CRAB_KIND_FILE, "a file");
+    assert_eq(is(4, "deep/er/still/note"), 1, "and all the way down");
+    assert_eq(crab_find_missed(), 0, "that is all of them");
+    assert_eq(load64(n_sizes + 4 * 8), crab_sz_pending(), "their sizes are read later, like a pane's");
+    assert_eq(find("nowhere"), 0, "none");
+    assert_eq(crab_find_pane_state(), CRAB_PANE_NOTHING, "and it says so");
+    assert_eq(n_eq(crab_pane_state_label(CRAB_PANE_NOTHING), ""), 0, "in words");
+    assert_eq(begin("note"), 1, "while it looks");
+    assert_eq(crab_find_pane_state(), CRAB_PANE_LOOKING, "it says that");
+    assert_eq(crab_find_step(), 1, "one folder at a time");
+    assert_eq(crab_find_count(), 3, "and what is found is there at once");
+    assert_eq(crab_find_pane_state(), CRAB_PANE_OK, "as rows");
+    n_loop();
+    assert_eq(crab_find_step(), 0, "nothing more when it is done");
+    assert_eq(begin("  "), 0, "no word, no find");
+    assert_eq(crab_find_state(), CRAB_FD_DONE, "and the one there was stays");
+    # A link to the folder it is in is not followed, or it would never end.
+    assert_eq(find("loop"), 1, "a link is found");
+    # As many as a pane holds
+    mk("many");
+    var nm = alloc(32);
+    var i = 0;
+    while (i < 1030) { crab_strcpy_n(nm, "many/xq", 32); crab_u2s(nm + 7, i); file(nm); i = i + 1; }
+    assert_eq(find("xq"), CRAB_MAX_ENTRIES, "no more than a pane holds");
+    assert_eq(crab_find_missed(), 1, "and it says that there are more");
+    crab_find_begin(0, p("many"), n_buf, n_sizes, n_times, "xq", 0);
+    assert_eq(n_loop(), CRAB_MAX_ENTRIES, "in the one folder it looks into");
+    assert_eq(crab_find_missed(), 1, "too");
+    assert_eq(find("xq102"), 11, "xq102, and xq1020 to xq1029");
+    assert_eq(crab_find_missed(), 0, "all of them this time");
+    # What cannot be read is not passed over in silence
+    sys_chmod(p("deep"), 0);
+    find("note");
+    if (n_count == 4) { assert_eq(crab_find_missed(), 1, "a folder that cannot be read is said"); }
+    sys_chmod(p("deep"), 0x1ED);
+    # Time is bounded, and the folders are looked at in it
+    begin("note");
+    while (crab_find_state() == CRAB_FD_LOOKING) { crab_find_tick(8); }
+    assert_eq(crab_find_count(), 5, "by the clock the same are found");
+    crab_find_off();
+    assert_eq(crab_find_on(0), 0, "off is off");
+    assert_eq(crab_find_query(), 0, "with nothing in the field");
+
+    test_group("a name from the disk does not lead out of the folder");
+    begin("e");
+    n_count = crab_find_count();
+    crab_rec_fill(n_leaf, "../../etc", 9, CRAB_KIND_DIR);
+    crab_find_take(n_leaf);
+    assert_eq(crab_find_count(), n_count, "one with a / in it is no entry");
+    crab_find_off();
+    assert(crab_look_path(n_out, n_root, "Notes/old-note.txt") > 0, "a picture of what was found can be looked at");
+    assert_eq(n_eq(n_out, p("Notes/old-note.txt")), 1, "where it is");
+    assert(crab_look_path(n_out, n_root, "Notes/../../x") < 0, "but nothing above");
+    assert(crab_look_path(n_out, n_root, "/etc/passwd") < 0, "nor elsewhere");
+    assert(crab_look_path(n_out, n_root, "") < 0, "nor nothing");
+    assert(crab_fs_path(n_out, n_root, "Notes/old-note.txt") < 0, "and a verb that writes takes no path at all");
+    return 0;
+}
+
+# ---- the pane -------------------------------------------------------------------------------
+
+fn t_pane(): i64 {
+    test_group("the pane's folder comes back, and a listing under a find starts it again");
+    crab_find_begin(0, n_root, n_buf, n_sizes, n_times, "note", "a-note.txt");
+    n_loop();
+    assert_eq(n_eq(crab_find_kept(), "a-note.txt"), 1, "where the cursor was is kept");
+    crab_find_begin(0, n_root, n_buf, n_sizes, n_times, "notes", 0);
+    assert_eq(n_eq(crab_find_kept(), "a-note.txt"), 1, "also when the words change");
+    n_loop();
+    assert_eq(crab_find_on(0), 1, "it is this pane's");
+    assert_eq(crab_find_on(1), 0, "and not the other's");
+    # Somebody lists the other pane, and then this one
+    crab_readdir_into(n_root, n_out);
+    assert_eq(crab_find_state(), CRAB_FD_DONE, "another pane's listing is nothing to it");
+    crab_readdir_into(n_root, n_buf);
+    assert_eq(crab_find_state(), CRAB_FD_AGAIN, "its own is");
+    assert_eq(crab_find_again(n_root), 1, "and it looks again");
+    assert_eq(n_loop(), 1, "for the same");
+    crab_readdir_into(p("Notes"), n_buf);
+    assert_eq(crab_find_again(p("Notes")), 0, "in another folder it has ended");
+    assert_eq(crab_find_state(), CRAB_FD_OFF, "and is off");
+    crab_readdir_into(n_root, n_buf);
+    assert_eq(crab_find_state(), CRAB_FD_OFF, "and stays so");
+
+    test_group("Enter goes to where it is");
+    find("note");
+    assert_eq(crab_find_place(n_out, n_leaf, n_root, row(3)), 1, "a file");
+    assert_eq(n_eq(n_out, p("Notes")), 1, "its folder");
+    assert_eq(n_eq(n_leaf, "old-note.txt"), 1, "with the cursor on it");
+    crab_find_place(n_out, n_leaf, n_root, row(1));
+    assert_eq(n_eq(n_out, n_root), 1, "one of the folder itself");
+    assert_eq(n_eq(n_leaf, "a-note.txt"), 1, "is there");
+    crab_find_place(n_out, n_leaf, n_root, row(0));
+    assert_eq(n_eq(n_out, p("Notes")), 1, "a folder is where one goes");
+    assert_eq(load8(n_leaf), 0, "with the cursor at its top");
+    crab_find_off();
+    return 0;
+}
+
+# ---- the keys -------------------------------------------------------------------------------
+
+fn t_keys(): i64 {
+    test_group("no key that changes a file works on what was found");
+    assert_eq(crab_find_key(0x07, 0), CRAB_FK_EAT, "d");
+    assert_eq(crab_find_key(0x06, 0), CRAB_FK_EAT, "c");
+    assert_eq(crab_find_key(0x10, 0), CRAB_FK_EAT, "m");
+    assert_eq(crab_find_key(0x15, 0), CRAB_FK_EAT, "r");
+    assert_eq(crab_find_key(0x11, 0), CRAB_FK_EAT, "n");
+    assert_eq(crab_find_key(0x2C, 0), CRAB_FK_EAT, "nor a mark");
+    assert_eq(crab_find_key(0x16, 0), CRAB_FK_EAT, "nor another order");
+    # Each verb of the menus too, whatever its key is
+    var i = 0;
+    var loose = 0;
+    while (i < CRAB_MI_ALL) {
+        if ((i != CRAB_MI_OPEN) && (i < CRAB_MI_COUNT)) {
+            if (crab_find_key(crab_menu_accel(i), 0) != CRAB_FK_EAT) { loose = loose + 1; }
+        }
+        i = i + 1;
+    }
+    assert_eq(loose, 0, "and none of the context menu but Open");
+    assert_eq(crab_find_key(0x28, 0), CRAB_FK_GO, "Enter goes there");
+    assert_eq(crab_find_key(0x29, 0), CRAB_FK_END, "Esc ends it");
+    assert_eq(crab_find_key(0x29, 1), CRAB_FK_NONE, "but a transfer first");
+    assert_eq(crab_find_key(0x2A, 0), CRAB_FK_END, "Backspace goes up to the folder");
+    assert_eq(crab_find_key(0x52, 0), CRAB_FK_NONE, "Up is the pane's");
+    assert_eq(crab_find_key(0x0A, 0), CRAB_FK_NONE, "g too: every view shows it");
+    assert_eq(crab_find_key(0x38, 0), CRAB_FK_NONE, "and / is the field again");
+    # In the field no key gets through
+    i = 0;
+    var through = 0;
+    while (i < 256) { if (crab_find_edit_key(i) == CRAB_FK_NONE) { through = through + 1; } i = i + 1; }
+    assert_eq(through, 0, "a letter in the field is never a verb");
+    assert_eq(crab_find_edit_key(0x29), CRAB_FK_END, "Esc");
+    assert_eq(crab_find_edit_key(0x28), CRAB_FK_KEEP, "Enter");
+    assert_eq(crab_find_edit_key(0x51), CRAB_FK_KEEP, "Down");
+    assert_eq(crab_find_edit_key(0x07), CRAB_FK_TYPE, "d is a letter");
+
+    test_group("typing");
+    crab_edit_start(0);
+    assert_eq(crab_find_type(0x11, 0), 1, "n");
+    assert_eq(crab_find_type(0x12, 1), 1, "O");
+    assert_eq(crab_find_type(0x2C, 0), 1, "a space");
+    assert_eq(crab_find_type(0x3A, 0), 0, "F1 is nothing");
+    assert_eq(n_eq(crab_edit_buf(), "nO "), 1, "nO");
+    assert_eq(crab_find_type(0x4A, 0), 0, "Home moves, and changes nothing");
+    assert_eq(crab_find_type(0x04, 0), 1, "a");
+    assert_eq(n_eq(crab_edit_buf(), "anO "), 1, "at the front");
+    crab_find_type(0x4D, 0);
+    assert_eq(crab_find_type(0x2A, 0), 1, "Backspace at the end");
+    assert_eq(n_eq(crab_edit_buf(), "anO"), 1, "takes the last");
+    crab_find_type(0x50, 0);
+    crab_find_type(0x05, 0);
+    assert_eq(n_eq(crab_edit_buf(), "anbO"), 1, "Left, and b");
+    crab_find_type(0x4A, 0);
+    assert_eq(crab_find_type(0x2A, 0), 0, "nothing before the first");
+    return 0;
+}
+
+# ---- how it is shown ------------------------------------------------------------------------
+
+fn n_frame(s, view, w): i64 {
+    store64(n_cell, 0);
+    crab_rs_reset(n_rs);
+    crab_rs_pane(n_rs, 0, n_buf, n_count, n_root, n_sizes, n_times, crab_find_pane_state(), 0, 3, n_cell);
+    crab_rs_pane(n_rs, 1, n_buf, 0, "/", n_sizes, n_times, CRAB_PANE_EMPTY, 0, 0, n_cell);
+    crab_rs_view(n_rs, view);
+    crab_rs_find(n_rs, crab_find_pane(), crab_find_query(), 0, crab_find_count(), crab_find_state() == CRAB_FD_LOOKING);
+    crab_rs_bar(n_rs, 0, 0, 0);
+    return crab_render(s, 0, n_rs);
+}
+
+fn t_show(): i64 {
+    test_group("the name first and then its folder, in every view");
+    crab_set_frame_font(0);
+    find("note");
+    crab_rel_rows = 1;
+    assert_eq(n_eq(crab_shown_name(row(3), CRAB_KIND_FILE, 60), "old-note.txt  Notes"), 1, "a file one folder down");
+    assert_eq(n_eq(crab_shown_name(row(4), CRAB_KIND_FILE, 60), "note  deep/er/still"), 1, "and further");
+    assert_eq(n_eq(crab_shown_name(row(4), CRAB_KIND_DIR, 60), "note/  deep/er/still"), 1, "a folder's mark is at its name");
+    assert_eq(n_eq(crab_shown_name(row(3), CRAB_KIND_FILE, 10), "old-note.~"), 1, "a cut leaves the name, and says so");
+    assert_eq(n_eq(crab_shown_name(row(0), CRAB_KIND_DIR, 60), "Notes/"), 1, "one of the folder itself is as ever");
+    crab_rel_rows = 0;
+    assert_eq(n_eq(crab_shown_name(row(3), CRAB_KIND_FILE, 60), "Notes/old-note.txt"), 1, "and only what was found is turned round");
+    var s = dh_surface_new(1280, 500);
+    var v = 0;
+    while (v < 4) {
+        assert(n_frame(s, crab_view_at(v), 1280) != 0, crab_view_label(crab_view_at(v)));
+        assert_eq(dh_list_selected(crab_pane_widget(0)), 3, "with the cursor on the fourth");
+        v = v + 1;
+    }
+    n_frame(s, CRAB_VIEW_LIST, 1280);
+    assert_eq(crab_streq_n(dh_widget_text(crab_lhdr), "5 found in ", 11), 0, "the header says how many");
+    var head = dh_widget_text(crab_lhdr);
+    assert_eq(load8(head), 53, "5");
+    assert_eq(load8(head + 2), 102, "found");
+    crab_find_begin(0, n_root, n_buf, n_sizes, n_times, "note", 0);
+    crab_find_step();
+    n_count = crab_find_count();
+    n_frame(s, CRAB_VIEW_LIST, 1280);
+    head = dh_widget_text(crab_lhdr);
+    assert_eq(load8(head), 51, "3");
+    assert_eq(load8(head + 2), 115, "so far");
+    var heap = alloc_used();
+    v = 0;
+    while (v < 40) { n_frame(s, crab_view_at(v % 4), 1280); v = v + 1; }
+    assert_eq(alloc_used() - heap, 0, "forty frames of it cost the heap nothing");
+    v = 0;
+    while (v < 20) { find("note"); v = v + 1; }
+    assert_eq(alloc_used() - heap, 0, "nor do twenty finds");
+    crab_find_off();
+    return 0;
+}
+
+fn main(): i64 {
+    alloc_init();
+    var cwd = alloc(CRAB_PATH_MAX);
+    syscall(79, cwd, CRAB_PATH_MAX);                 # getcwd
+    n_root = alloc(CRAB_PATH_MAX);
+    crab_join_n(n_root, CRAB_PATH_MAX, cwd, "build/find");
+    n_bufs = alloc(4 * CRAB_PATH_MAX);
+    n_out = alloc(CRAB_MAX_ENTRIES * CRAB_REC_SZ);
+    n_leaf = alloc(CRAB_REC_SZ);
+    n_buf = alloc(CRAB_MAX_ENTRIES * CRAB_REC_SZ);
+    n_sizes = alloc(CRAB_MAX_ENTRIES * 8);
+    n_times = alloc(CRAB_MAX_ENTRIES * 8);
+    n_cell = alloc(8);
+    n_rs = crab_rs();
+    sys_mkdir("build", 0x1ED);
+    sys_chmod(p("deep"), 0x1ED);
+    wipe(n_root);
+    mk(""); mk("Notes"); mk("deep"); mk("deep/er"); mk("deep/er/still"); mk("empty");
+    file("note.txt"); file("a-note.txt"); file("other"); file("Notes/old-note.txt"); file("Notes/x"); file("deep/er/still/note");
+    sys_symlink(".", p("loop"));
+    t_hits();
+    t_find();
+    t_pane();
+    t_keys();
+    t_show();
+    wipe(n_root);
+    return assert_summary();
+}
+
+fn _entry(): i64 { var r = main(); syscall(SYS_EXIT, r); return 0; }
+_entry();

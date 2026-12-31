@@ -1,0 +1,72 @@
+# src/history.cyr — where a pane has been: what the back and forward of the toolbar go to.
+#
+# ⛔ IT IS TOLD WHERE THE PANE IS, AND NOT THAT IT MOVED. A pane goes somewhere by Enter, Backspace, a double click, the
+# tree, a step of the path, `Go` and a find, and one of them that forgot to say so would be missing from the way back. So
+# `crab_hist_note` is asked with the path of the pane on every turn of the loop, and most of the time it is the same one.
+# ⚠ Going back does not add anything: `crab_hist_go` moves to the entry first, and then the pane is where the entry says.
+
+enum CrabHist {
+    CRAB_HI_N     = 0;      # how many places
+    CRAB_HI_AT    = 8;      # the one the pane is at
+    CRAB_HI_PATHS = 16;
+    CRAB_HI_MAX   = 32;     # the oldest is dropped for one more
+    CRAB_HI_SZ    = 8208;   # = CRAB_HI_PATHS + CRAB_HI_MAX * CRAB_PATH_MAX
+}
+
+# @public — a history with nothing in it, or 0 when there is no memory. ⚠ Made once for each pane.
+fn crab_hist_new(): i64 {
+    var h = alloc(CRAB_HI_SZ);
+    if (h == 0) { return 0; }
+    memset(h, 0, CRAB_HI_SZ);
+    store64(h + CRAB_HI_AT, 0 - 1);
+    return h;
+}
+
+fn crab_hist_path(h, i): i64 { return h + CRAB_HI_PATHS + i * CRAB_PATH_MAX; }
+
+# @public — the pane is at `path`. 1 = that is a new place: what was ahead of the old one is forgotten.
+fn crab_hist_note(h, path): i64 {
+    if (h == 0) { return 0; }
+    var at = load64(h + CRAB_HI_AT);
+    if (at >= 0) { if (crab_streq_n(crab_hist_path(h, at), path, CRAB_PATH_MAX) == 1) { return 0; } }
+    at = at + 1;
+    if (at == CRAB_HI_MAX) {
+        at = at - 1;
+        memmove(crab_hist_path(h, 0), crab_hist_path(h, 1), at * CRAB_PATH_MAX);
+    }
+    crab_strcpy_n(crab_hist_path(h, at), path, CRAB_PATH_MAX);
+    store64(h + CRAB_HI_AT, at);
+    store64(h + CRAB_HI_N, at + 1);
+    return 1;
+}
+
+# @public — is there a place `d` further: -1 back, 1 forward?
+fn crab_hist_can(h, d): i64 {
+    if (h == 0) { return 0; }
+    var to = load64(h + CRAB_HI_AT) + d;
+    if (to < 0) { return 0; }
+    return to < load64(h + CRAB_HI_N);
+}
+
+# @public — go there. -> its path, for the pane to go to, or 0 when there is none. ⚠ A pointer into `h`.
+fn crab_hist_go(h, d): i64 {
+    if (crab_hist_can(h, d) == 0) { return 0; }
+    store64(h + CRAB_HI_AT, load64(h + CRAB_HI_AT) + d);
+    return crab_hist_path(h, load64(h + CRAB_HI_AT));
+}
+
+# @public — the entry of the folder `now` that `was` is or is in, at `dst` (CRAB_NAME_MAX bytes): the row to put the cursor
+# on for somebody who comes back up from there, as Backspace does. 1, or 0 when `was` is not below `now`.
+fn crab_came_from(dst, now, was): i64 {
+    store8(dst, 0);
+    if (crab_path_within(now, was, CRAB_PATH_MAX) == 0) { return 0; }
+    var i = crab_cstr_len(now, CRAB_PATH_MAX);
+    if (load8(was + i) == 47) { i = i + 1; }
+    var n = 0;
+    while ((load8(was + i + n) != 0) && (load8(was + i + n) != 47)) {
+        store8(dst + n, load8(was + i + n));
+        n = n + 1;
+    }
+    store8(dst + n, 0);
+    return n > 0;
+}

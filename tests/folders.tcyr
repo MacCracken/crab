@@ -297,9 +297,9 @@ fn t_parts(): i64 {
     assert_eq(crab_ft_open_to(f_ft, projects + 1), 1, "all the way is");
     assert_eq(crab_ft_open_to(f_ft, 0 - 1), 0, "nothing is on none");
     # The reader by itself
-    assert_eq(crab_ft_list(p("nowhere")), 0 - 1, "no such folder");
-    assert_eq(crab_ft_list(p("file.txt")), 0 - 1, "a file is none");
-    assert_eq(crab_ft_list(p("projects")), 2, "two");
+    assert_eq(crab_ft_list(p("nowhere"), 0), 0 - 1, "no such folder");
+    assert_eq(crab_ft_list(p("file.txt"), 0), 0 - 1, "a file is none");
+    assert_eq(crab_ft_list(p("projects"), 0), 2, "two");
     assert_eq(t_streq(crab_ft_buf, "agnos"), 1, "agnos first");
     # The volumes, by exactly their path
     vol(0, "/");

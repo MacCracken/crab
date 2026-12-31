@@ -136,6 +136,10 @@ rename, mkdir, and open. Multi-select with Space, a context menu that is a *disc
 than a second set of verbs — every entry maps to a key binding that already exists — and a transfer
 tray with a progress bar, a rate and an ETA. ⛔ **Long transfers are stepped off the idle tick and
 Esc cancels them**, so a recursive copy never freezes the window.
+⭐ **A toolbar** (0.13.0) — back, forward and up, the path as steps, a field to find with, the four views and the preview, when the window
+has room for it. `[` and `]` go back and forward.
+⭐ **Find by name** (0.13.0) — `/`, and what one types is looked for below the pane's folder, the nearest first. Enter goes to where it is,
+Esc brings the folder back. ⚠ It reads the disk each time and keeps no index; finding by meaning is the roadmap's.
 ⭐ **`Go` on the menu bar** (0.9.2) — every place and volume the sidebar knows, one keystroke from the
 bar. ⚠ Refused out loud rather than truncated when the window is too short to show them all.
 ⭐ **crab draws in a real proportional font** (0.9.0) — Liberation Sans, read from AGNOS's own
@@ -148,7 +152,7 @@ be typed into the field that advertises them. ⛔ **A collision asks** (0.8.7): 
 both · Esc, with `a` arming an *all* that applies to the rest — lowercase and visible, because a
 capital is a mode the prompt cannot show.
 
-**Four views** (M5): `g` cycles **list → grid → gallery → columns**. The grid is names, three columns
+**Four views** (M5): `g` cycles **list → grid → columns → gallery**, or press one on the toolbar. The grid is names, three columns
 instead of one; the **gallery** adds a thumbnail above each name. ⚠ In grid and gallery modes the
 arrow keys navigate and `h`/`l` switch panes; in list mode nothing changes.
 **Columns** shows the listing with a narrow **context column** beside it naming the parent directory,
@@ -179,6 +183,7 @@ no memory to give, the preview says *out of memory* and crab asks again after tw
   one. A decode can want five times its picture's memory, and the window waits for it. The measurements are
   in `src/app.cyr`. ⚠ crab reads only the first 4 MB of a file, and a picture cut there can say *cannot
   decode* instead: an uncompressed BMP over 4 MB does.
+- **What was found cannot be copied, moved, renamed or deleted where it is shown.** Enter goes to it, and there it can.
 - **Columns shows one parent, not a chain of them.** It is a view of one pane with its parent beside
   it, not a miller view several folders deep.
 - **The sidebar is a tree of folders**: `b` opens it, each of PLACES opens in it and so does every folder below, and the one the
