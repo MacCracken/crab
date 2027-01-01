@@ -76,12 +76,13 @@ number yet. It gets one at its cut, and what is below it moves then.
 - **Folders and files**: a folder, an open one for the tree, a link, and a file by what it is (text, picture, sound, video, archive, program,
   source). An ending that none of them knows keeps today's page with its two letters. In a list at 16 px and in the gallery at 44
   (`src/pictures.cyr`), and the places and volumes of the sidebar with them.
-- ⛔ **In the theme's ink, like every other mark** ([ADR 0001](../adr/0001-compositor-owns-theming.md)), and in the ink of the accent on the row
-  that has the keys. ⚠ The canvas's crab is the 🦀 of the browser's font, in that font's colours. Whether the crab alone may
-  have a colour of its own is the operator's call.
+- ⛔ **In the theme's ink, like every other mark** ([ADR 0001](../adr/0001-compositor-owns-theming.md)), the crab as well, and in the ink of the
+  accent on the row that has the keys.
 - **From SVG files**, through **rekhachitra**, which reads them over sadish, and smooth at the edges. One set for the whole desktop, so that a folder
   looks the same everywhere: crab uses it and does not own it. Where the set is missing, crab draws what it draws today.
-- **Several drawings to choose from** before one is built, as with the pointers, at the size they will have and on a dark and a light theme.
+- **Chosen by the operator on 2027-01-01, out of four:** folders and the crab are solid, files are drawn in lines. So a folder stands out from the
+  files at a glance. Fifteen drawings on a grid of 24, with lines 1.5 wide that fall on whole pixels at 16: folder, open folder, home, disk, file,
+  text, source, font, picture, sound, video, archive, program, link and the crab.
 
 ### 0.15.0 · One pane at a time
 
