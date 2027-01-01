@@ -1644,7 +1644,7 @@ _None — top-level application._
 
 ## Next
 
-⭐ **As of 2026-12-31 the order is [the roadmap's ladder](roadmap.md#the-ladder-to-10)**, which holds open work only: 0.15.0 one pane at a time, 0.16.0 looking at
+⭐ **As of 2026-12-31 the order is [the roadmap's ladder](roadmap.md#the-ladder-to-10)**, which holds open work only: icons, 0.15.0 one pane at a time, 0.16.0 looking at
 files, 0.17.0 working on files, 0.18.0 the index (M7), 0.19.0 asking (M8).
 0. ✅ **`0.14.0 · The window as it is drawn`**, this one. ✅ `0.13.0 · The tree and the toolbar` before it. ✅ `0.12.2 · The desktop's colours` before it. ✅ `0.12.1 · One window library` before it. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
    directory be repositioned. ✅ `0.11.4 · Whole

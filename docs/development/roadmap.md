@@ -42,6 +42,8 @@ Compared 2026-12-31 by rendering both. ⚠ An entry leaves this table when it sh
 
 | the canvas | crab | release |
 |---|---|---|
+| a crab on the button that opens the menu, with its name beside it, and one in the status line after *Bueller…* | three bars, and no crab | Icons |
+| *real icon set to be dropped in*: the chips were put there to hold its place | a folder of two boxes, a page with two letters of the ending | Icons |
 | one pane at a time has tabs with names: "A · src", "B · media", "5" | the letters A and B | 0.15.0 |
 | in a small window the sidebar is a drawer over the pane | it stands beside it and takes two fifths | 0.15.0 |
 | the preview is half the window: a large picture, owner and volume, *Copy to B* and *Rename…* | a column of 153 px with a picture of 64×64 | 0.16.0 |
@@ -57,12 +59,29 @@ Compared 2026-12-31 by rendering both. ⚠ An entry leaves this table when it sh
 
 | release | what somebody can newly do | blocked by |
 |---|---|---|
+| **Next · Icons** | tell a folder, a picture, a program and a text apart at a glance; find the menu by its crab | rekhachitra, which reads SVG, and a tree's row in dhancha |
 | **0.15.0 · One pane at a time** | know what the other pane has without going there; have the tree in a small window | nothing |
 | **0.16.0 · Looking at files** | see a picture large, and what a file is, and act on it from there | nothing |
 | **0.17.0 · Working on files** | duplicate a file, get back what was deleted, copy and rename what was found, sort by pressing a heading | trash: a decision, below |
 | **0.18.0 · The index** (M7) | tags, smart folders, duplicates over the whole disk | ⛔ agnos and daimon, below |
 | **0.19.0 · Asking** (M8) | ask in words, and see why each answer matched | ⛔ 0.18.0, and a table of words |
 | 🏁 **1.0.0** | — | [the criteria](#v10-criteria) |
+
+### Next · Icons
+
+Decided by the operator on 2026-12-31: part of the icon work for all of AGNOS, which comes right after the desktop's new pointers. ⚠ It has no
+number yet. It gets one at its cut, and what is below it moves then.
+- **The crab**, drawn at last: on the button in the place of the three bars, with the menu's arrow beside it, and small in the status line.
+  Bueller stays as quiet as [he is meant to be](mascot.md).
+- **Folders and files**: a folder, an open one for the tree, a link, and a file by what it is (text, picture, sound, video, archive, program,
+  source). An ending that none of them knows keeps today's page with its two letters. In a list at 16 px and in the gallery at 44
+  (`src/pictures.cyr`), and the places and volumes of the sidebar with them.
+- ⛔ **In the theme's ink, like every other mark** ([ADR 0001](../adr/0001-compositor-owns-theming.md)), and in the ink of the accent on the row
+  that has the keys. ⚠ The canvas's crab is the 🦀 of the browser's font, in that font's colours. Whether the crab alone may
+  have a colour of its own is the operator's call.
+- **From SVG files**, through **rekhachitra**, which reads them over sadish, and smooth at the edges. One set for the whole desktop, so that a folder
+  looks the same everywhere: crab uses it and does not own it. Where the set is missing, crab draws what it draws today.
+- **Several drawings to choose from** before one is built, as with the pointers, at the size they will have and on a dark and a light theme.
 
 ### 0.15.0 · One pane at a time
 
@@ -113,7 +132,6 @@ daimon ranks files for a question and says why, by words since 2.5.5, and by mea
 Each of these is real and has no release, because nobody has asked for it or because the way is not clear.
 - **A Wayland window on Linux.** cylander has one. crab lists no folders there, so it would show two empty panes: the listing comes first.
 - **Copy and paste of text** in the field of a rename and of a find. The clipboard is there (takhti).
-- **A picture of the crab.** No face crab draws in has the character. An icon is a drawing (`dh_canvas_new`), and somebody has to draw it.
 - **Five files gone from `/bin`** on an agnos machine, 2026-09-03. The cause is not known and nothing has done it again
   ([the report](issues/2026-09-03-five-contiguous-bin-entries-deleted-on-agnos.md)).
 
@@ -125,7 +143,8 @@ Each of these is real and has no release, because nobody has asked for it or bec
 |---|---|---|---|
 | the index, tags, smart folders | 0.18.0 | nothing on agnos starts daimon with an index (**agnos** 1.59.1); no caller identity before 2.7.x (**daimon** 2.6.0) | 2026-12-31 |
 | asking by meaning | 0.19.0 | no table of word vectors comes with the system (**agnos** 1.59.1) | 2026-12-31 |
-| a picture before a folder in the tree | none | a TREE's row is an arrow and a name (**dhancha** 0.16.0) | 2026-12-31 |
+| icons from SVG files | Icons | nothing in AGNOS reads SVG yet: **rekhachitra**, over **sadish**, is begun and draws nothing so far | 2026-12-31 |
+| a picture before a folder in the tree | Icons | a TREE's row is an arrow and a name (**dhancha** 0.16.0) | 2026-12-31 |
 
 ## v1.0 criteria
 
