@@ -14,6 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - setu 0.11.0 → **0.13.0** and cylander 0.3.0 → **0.4.1**. Nothing in `src/` moved: the 39 functions of the two that crab and its tests call take what they took, and
   `render_test`'s picture is byte for byte the one of 0.14.0.
+- CI says which check failed where everybody can read it. One of the suites fails on some of GitHub's machines since 0.13.0 and never here, and which is not known yet.
 
 ## [0.14.0] — 2026-12-31 — the window as the canvas draws it
 
