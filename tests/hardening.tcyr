@@ -969,13 +969,16 @@ fn t_whole_names(): i64 {
 
     test_group("crab 0.12.0: a kernel that gives no position in a directory");
     # What an agnos before 1.57.18 answers: -1 to every seek on one. 62 names of one and two bytes are
-    # exactly one read, with `.` and `..`; the 63rd is the one that read cannot hold.
+    # exactly one read, with `.` and `..`; a 63rd is one too many for it.
+    # ⛔ `.` AND `..` ARE NOT ALWAYS IN THE FIRST READ. ext4 lists them wherever its hash puts them, and the seed of that is
+    # the disk's: with 63 names one of the two was last on some of GitHub's machines, and every name came in the first read.
+    # So `over` has 65: whichever come first, a name is left for the second.
     t_mkdir("w5"); t_mkdir("w5/fits"); t_mkdir("w5/over"); t_mkdir("w5/in"); t_mkdir("w5/in/deep"); t_mkdir("w5/out");
     i = 0;
-    while (i < 63) {
+    while (i < 65) {
         if (i < 62) { t_write(t_in("w5/fits", t_small(i)), "s"); }
         t_write(t_in("w5/over", t_small(i)), "s");
-        t_write(t_in("w5/in/deep", t_small(i)), "s");
+        if (i < 63) { t_write(t_in("w5/in/deep", t_small(i)), "s"); }
         i = i + 1;
     }
     t_write("w5/in/one", "s");
@@ -984,7 +987,8 @@ fn t_whole_names(): i64 {
     var w5 = t_dir("w5");
     var out5 = t_dir("w5/out");
     store64(wc, 0);
-    assert_eq(crab_walk_readdir(over, strlen(over), wb, wc), 62, "fixture: one read of the 63 holds 62");
+    var first = crab_walk_readdir(over, strlen(over), wb, wc);
+    assert((first >= 62) && (first <= 64), "fixture: one read of the 65 holds 62 to 64");
     var kept = load64(wc);
     assert(kept > 0, "...and this kernel says where the rest is");
     # The calls under that read, against the kernel itself: a position goes back to the same record, and the
@@ -1017,7 +1021,7 @@ fn t_whole_names(): i64 {
     assert_eq(t_next_fd(), fd0, "...with its descriptor closed");
     assert_eq(load64(wc), kept, "...and the position is left alone");
     store64(wc, 0);
-    assert_eq(crab_walk_readdir(over, strlen(over), wb, wc), 62, "without positions the first read is the same");
+    assert_eq(crab_walk_readdir(over, strlen(over), wb, wc), first, "without positions the first read is the same");
     assert_eq(load64(wc), CRAB_WALK_NOPOS, "⛔ ...and says there is more it cannot reach, not that it is the end");
     store64(wc, 0);
     assert_eq(crab_walk_readdir(fits, strlen(fits), wb, wc), 62, "a folder that one read holds");
@@ -1035,7 +1039,7 @@ fn t_whole_names(): i64 {
       "a folder above such a folder starts");
     assert_eq(t_run(), CRAB_FS_ESYS, "...fails too");
     assert_eq(t_files(t_dir("w5/out/in/deep")), 0, "⛔ ...with nothing of the one it could not list");
-    assert_eq(t_files(over), 63, "a failed copy leaves the original whole");
+    assert_eq(t_files(over), 65, "a failed copy leaves the original whole");
     assert_eq(crab_walk_begin(CRAB_OP_DTREE, w5, "over", 0, sc1, sc2, fst), CRAB_FS_OK, "a delete needs no position");
     assert_eq(t_run(), CRAB_FS_OK, "...and finishes");
     assert_eq(t_exists("w5/over"), 0, "...with the folder gone");

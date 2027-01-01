@@ -90,8 +90,8 @@ jobs:
         # (rc=1). `test = "tests"` names the directory the walk already covers; each `.tcyr` runs once.
         # ⚠ It needs `build/` and `build/crab` to exist — the suite writes its fixtures into a relative
         # `build` dir and runs `build/crab` for its flags — which the host build above provides.
-        # ⛔ WHAT FAILED IS SAID AS AN ANNOTATION. The log of a run is for those who are signed in, and a check that fails on one
-        # machine in a few (2026-12-31, three runs of this step) cannot be found from "exit code 1".
+        # ⛔ WHAT FAILED IS SAID AS AN ANNOTATION. The log of a run is for those who are signed in, and a check that fails on some
+        # machines only (tests/hardening.tcyr on 2026-12-31) cannot be found from "exit code 1".
         run: |
           cyrius test > /tmp/test.log 2>&1 && { cat /tmp/test.log; exit 0; }
           cat /tmp/test.log
