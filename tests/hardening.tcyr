@@ -970,9 +970,9 @@ fn t_whole_names(): i64 {
     test_group("crab 0.12.0: a kernel that gives no position in a directory");
     # What an agnos before 1.57.18 answers: -1 to every seek on one. 62 names of one and two bytes are
     # exactly one read, with `.` and `..`; a 63rd is one too many for it.
-    # ⛔ `.` AND `..` ARE NOT ALWAYS IN THE FIRST READ. ext4 lists them wherever its hash puts them, and the seed of that is
-    # the disk's: with 63 names one of the two was last on some of GitHub's machines, and every name came in the first read.
-    # So `over` has 65: whichever come first, a name is left for the second.
+    # ⛔ `.` AND `..` ARE NOT ALWAYS IN THE FIRST READ. ext4 lists them wherever its hash puts them, and the seed of
+    # that is the disk's: with 63 names one of the two was last on some of GitHub's machines, and every name came in
+    # the first read. So `over` has 65: whichever come first, a name is left for the second.
     t_mkdir("w5"); t_mkdir("w5/fits"); t_mkdir("w5/over"); t_mkdir("w5/in"); t_mkdir("w5/in/deep"); t_mkdir("w5/out");
     i = 0;
     while (i < 65) {
