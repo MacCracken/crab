@@ -1,0 +1,1013 @@
+# tests/icons.tcyr — the icons: which one an entry has, that each is drawn once and kept, where they stand in the window
+# and in which ink, and what stands there when there was no memory for them. HOST.
+include "src/app.cyr"
+
+var n_rs = 0;
+var n_buf = 0;
+var n_bin = 0;
+var n_sizes = 0;
+var n_times = 0;
+var n_sel = 0;
+var n_ft = 0;
+var n_vols = 0;
+var n_places = 0;
+var n_scroll = 0;
+var n_menu = 0 - 1;
+
+fn n_entry(buf, i, name, kind): i64 {
+    var rec = buf + i * CRAB_REC_SZ;
+    memset(rec, 0, CRAB_REC_SZ);
+    crab_strcpy_n(rec, name, CRAB_NAME_MAX);
+    store8(rec + CRAB_REC_TYPE, kind);
+    return 0;
+}
+
+fn n_place(i, label, path): i64 {
+    crab_strcpy_n(n_places + i * CRAB_PLACE_SZ + CRAB_PLACE_LABEL, label, CRAB_PLACE_LABEL_MAX);
+    return crab_strcpy_n(n_places + i * CRAB_PLACE_SZ + CRAB_PLACE_PATH, path, CRAB_PATH_MAX);
+}
+
+# What the panes show, in this order: one of each icon, a page with letters and a plain one.
+var N_ROWS = 12;
+fn n_row_icon(i): i64 {
+    if (i == 0) { return CRAB_IC_FOLDER; }
+    if (i == 1) { return CRAB_IC_LINK; }
+    if (i == 2) { return CRAB_IC_TEXT; }
+    if (i == 3) { return CRAB_IC_SOURCE; }
+    if (i == 4) { return CRAB_IC_FONT; }
+    if (i == 5) { return CRAB_IC_PICTURE; }
+    if (i == 6) { return CRAB_IC_SOUND; }
+    if (i == 7) { return CRAB_IC_VIDEO; }
+    if (i == 8) { return CRAB_IC_ARCHIVE; }
+    if (i == 9) { return CRAB_IC_PROGRAM; }
+    if (i == 10) { return CRAB_IC_FILE; }
+    return CRAB_IC_NONE;
+}
+
+fn n_setup(): i64 {
+    n_rs = crab_rs();
+    n_buf = alloc(16 * CRAB_REC_SZ);
+    n_bin = alloc(4 * CRAB_REC_SZ);
+    n_sizes = alloc(16 * 8);
+    n_times = alloc(16 * 8);
+    n_sel = alloc(8);
+    memset(n_sizes, 0, 128);
+    memset(n_times, 0, 128);
+    n_entry(n_buf, 0, "src", CRAB_KIND_DIR);
+    n_entry(n_buf, 1, "lib", CRAB_KIND_LINK);
+    n_entry(n_buf, 2, "README", CRAB_KIND_FILE);
+    n_entry(n_buf, 3, "main.cyr", CRAB_KIND_FILE);
+    n_entry(n_buf, 4, "a.ttf", CRAB_KIND_FILE);
+    n_entry(n_buf, 5, "logo.svg", CRAB_KIND_FILE);
+    n_entry(n_buf, 6, "a.flac", CRAB_KIND_FILE);
+    n_entry(n_buf, 7, "a.mkv", CRAB_KIND_FILE);
+    n_entry(n_buf, 8, "a.tar.gz", CRAB_KIND_FILE);
+    n_entry(n_buf, 9, "a.exe", CRAB_KIND_FILE);
+    n_entry(n_buf, 10, "notes", CRAB_KIND_FILE);
+    n_entry(n_buf, 11, "a.db", CRAB_KIND_FILE);
+    n_entry(n_bin, 0, "agnsh", CRAB_KIND_FILE);
+    n_entry(n_bin, 1, "python3.12", CRAB_KIND_FILE);
+    n_entry(n_bin, 2, "run.sh", CRAB_KIND_FILE);
+    n_places = alloc(3 * CRAB_PLACE_SZ);
+    n_place(0, "Home", "/home/u");
+    n_place(1, "Documents", "/home/u/Documents");
+    n_place(2, "Root", "/");
+    n_ft = crab_ft_new(0);
+    crab_ft_merge(n_ft, 0 - 1, n_places, 3);
+    var kids = alloc(2 * CRAB_REC_SZ);
+    n_entry(kids, 0, "music", CRAB_KIND_DIR);
+    n_entry(kids, 1, "work", CRAB_KIND_DIR);
+    crab_ft_merge(n_ft, 0, kids, 2);
+    n_entry(kids, 0, "Home", CRAB_KIND_DIR);
+    crab_ft_merge(n_ft, 2, kids, 1);
+    dh_tree_open(load64(n_ft + CRAB_FT_TREE), crab_ft_id(n_ft, 0), 1);
+    dh_tree_open(load64(n_ft + CRAB_FT_TREE), crab_ft_id(n_ft, 2), 1);
+    n_vols = alloc(2 * CRAB_VOL_SZ);
+    memset(n_vols, 0, 2 * CRAB_VOL_SZ);
+    store8(n_vols + CRAB_VOL_PREFIX, 47);
+    store64(n_vols + CRAB_VOL_PLEN, 1);
+    store64(n_vols + CRAB_VOL_BACKEND, 1);
+    crab_strcpy_n(n_vols + CRAB_VOL_SZ + CRAB_VOL_PREFIX, "/boot", 64);
+    store64(n_vols + CRAB_VOL_SZ + CRAB_VOL_PLEN, 5);
+    store64(n_vols + CRAB_VOL_SZ + CRAB_VOL_BACKEND, 2);
+    return 0;
+}
+
+# A frame: the rows above in the left pane, a folder of programs in the right one, and the sidebar, which has the keys
+# when `keys` is 1. `n_scroll` px of the left pane are above it, and `n_menu` is the menu whose row is there, or -1.
+fn n_frame(surf, view, sel, keys): i64 {
+    store64(n_sel, n_scroll);
+    crab_rs_reset(n_rs);
+    crab_rs_pane(n_rs, 0, n_buf, N_ROWS, "/home/u/work", n_sizes, n_times, CRAB_PANE_OK, 0, sel, n_sel);
+    crab_rs_pane(n_rs, 1, n_bin, 3, "/usr/bin", n_sizes, n_times, CRAB_PANE_OK, 0, 0, n_sel);
+    crab_rs_view(n_rs, view);
+    crab_rs_sidebar(n_rs, 1, n_places, 3, n_vols, 2, n_ft, keys);
+    crab_rs_bar(n_rs, "/home/u", 0, 0);
+    crab_rs_menubar(n_rs, n_menu, 0 - 1, 0);
+    return crab_render(surf, 0, n_rs);
+}
+
+# ---- what a file is -------------------------------------------------------------------------
+
+fn n_is(name, ic): i64 { return crab_icon_for(name, CRAB_KIND_FILE, 0) == ic; }
+
+fn t_endings(): i64 {
+    test_group("what a file is, by its ending");
+    assert_eq(n_is("notes.txt", CRAB_IC_TEXT), 1, "a text");
+    assert_eq(n_is("state.md", CRAB_IC_TEXT), 1, "one with marks is one too");
+    assert_eq(n_is("main.cyr", CRAB_IC_SOURCE), 1, "a source of AGNOS");
+    assert_eq(n_is("a.tcyr", CRAB_IC_SOURCE), 1, "its tests");
+    assert_eq(n_is("a.bcyr", CRAB_IC_SOURCE), 1, "its benchmarks");
+    assert_eq(n_is("a.fcyr", CRAB_IC_SOURCE), 1, "its fuzzers");
+    assert_eq(n_is("cyrius.cyml", CRAB_IC_SOURCE), 1, "and its manifest");
+    assert_eq(n_is("a.c", CRAB_IC_SOURCE), 1, "one letter is an ending");
+    assert_eq(n_is("a.c++", CRAB_IC_SOURCE), 1, "and so is one with signs in it");
+    assert_eq(n_is("a.ttf", CRAB_IC_FONT), 1, "a font");
+    assert_eq(n_is("a.svg", CRAB_IC_PICTURE), 1, "a picture, though it has no thumbnail");
+    assert_eq(n_is("a.ico", CRAB_IC_PICTURE), 1, "an icon is one");
+    assert_eq(n_is("a.flac", CRAB_IC_SOUND), 1, "a sound");
+    assert_eq(n_is("a.mkv", CRAB_IC_VIDEO), 1, "a video");
+    assert_eq(n_is("a.ark", CRAB_IC_ARCHIVE), 1, "a package of AGNOS");
+    assert_eq(n_is("a.tar.gz", CRAB_IC_ARCHIVE), 1, "the last ending counts");
+    assert_eq(n_is("a.efi", CRAB_IC_PROGRAM), 1, "a program");
+    assert_eq(n_is("a.url", CRAB_IC_LINK), 1, "a link in a file");
+    assert_eq(n_is("DSC_0001.JPG", CRAB_IC_PICTURE), 1, "capitals are no other ending");
+    assert_eq(n_is("Main.CyR", CRAB_IC_SOURCE), 1, "nor some of them");
+    assert_eq(n_is("A.GZ", CRAB_IC_ARCHIVE), 1, "the last letter of them is one too");
+    assert_eq(n_is("A.AAC", CRAB_IC_SOUND), 1, "and the first");
+    assert_eq(n_is("a.ts", CRAB_IC_SOURCE), 1, "of two meanings the one that is met more");
+    assert_eq(n_is(".config.toml", CRAB_IC_SOURCE), 1, "a hidden file may have one");
+    assert_eq(n_is("a.b/c.md", CRAB_IC_TEXT), 1, "what was found has its own");
+
+    test_group("one that nobody knows");
+    assert_eq(n_is("a.db", CRAB_IC_NONE), 1, "has its letters");
+    assert_eq(n_is("core.17", CRAB_IC_NONE), 1, "and figures are letters");
+    assert_eq(n_is("a.tx", CRAB_IC_NONE), 1, "the beginning of one is not it");
+    assert_eq(n_is("a.txtx", CRAB_IC_NONE), 1, "nor is one that goes on");
+    assert_eq(n_is("a.txt text", CRAB_IC_NONE), 1, "nor are two");
+    assert_eq(n_is("a.~1", CRAB_IC_FILE), 1, "without letters to show it is a plain page");
+    assert_eq(n_is("a.", CRAB_IC_FILE), 1, "and so without anything");
+    assert_eq(n_is("notes", CRAB_IC_FILE), 1, "a name without one is a plain page");
+    assert_eq(n_is("", CRAB_IC_FILE), 1, "no name, no harm");
+    assert_eq(n_is(".bashrc", CRAB_IC_FILE), 1, "nor has a hidden file one");
+    assert_eq(n_is(".png", CRAB_IC_FILE), 1, "whatever it is called");
+    assert_eq(n_is("a.png/notes", CRAB_IC_FILE), 1, "nor one in a folder that has");
+
+    test_group("the names known without one");
+    assert_eq(n_is("README", CRAB_IC_TEXT), 1, "README");
+    assert_eq(n_is("LICENSE", CRAB_IC_TEXT), 1, "LICENSE");
+    assert_eq(n_is("CHANGELOG", CRAB_IC_TEXT), 1, "CHANGELOG");
+    assert_eq(n_is("VERSION", CRAB_IC_TEXT), 1, "VERSION");
+    assert_eq(n_is("Makefile", CRAB_IC_SOURCE), 1, "Makefile");
+    assert_eq(n_is("Dockerfile", CRAB_IC_SOURCE), 1, "Dockerfile");
+    assert_eq(n_is("docs/README", CRAB_IC_TEXT), 1, "further down too");
+    assert_eq(n_is("a.readme", CRAB_IC_NONE), 1, "such a name is no ending");
+    assert_eq(n_is("txt", CRAB_IC_FILE), 1, "and an ending is no such name");
+
+    test_group("what it is before its name");
+    assert_eq(crab_icon_for("a.txt", CRAB_KIND_DIR, 0), CRAB_IC_FOLDER, "a folder, whatever it is called");
+    assert_eq(crab_icon_for("a.txt", CRAB_KIND_LINK, 0), CRAB_IC_LINK, "a link");
+    assert_eq(crab_icon_for("sh", CRAB_KIND_LINK, 1), CRAB_IC_LINK, "among programs too");
+    return 0;
+}
+
+fn n_bin_is(name, ic): i64 { return crab_icon_for(name, CRAB_KIND_FILE, 1) == ic; }
+fn n_dir(path): i64 { return crab_is_bin(path, strlen(path)); }
+
+fn t_programs(): i64 {
+    test_group("a folder of programs");
+    assert_eq(n_dir("/bin"), 1, "/bin");
+    assert_eq(n_dir("/sbin"), 1, "/sbin");
+    assert_eq(n_dir("/usr/local/bin"), 1, "further down");
+    assert_eq(n_dir("/usr/bin/"), 1, "with a slash after it");
+    assert_eq(n_dir("bin"), 1, "and without one before it");
+    assert_eq(n_dir("/"), 0, "the root is none");
+    assert_eq(n_dir(""), 0, "nor is nothing");
+    assert_eq(n_dir("/bin/x"), 0, "nor what is in one");
+    assert_eq(n_dir("/cabin"), 0, "nor one that ends like it");
+    assert_eq(n_dir("/tbin"), 0, "nor another letter before it");
+    assert_eq(n_dir("/bind"), 0, "nor one that begins like it");
+    assert_eq(n_dir("/Bin"), 0, "nor one with a capital");
+
+    test_group("what is in it");
+    assert_eq(n_bin_is("puka", CRAB_IC_PROGRAM), 1, "a name without an ending is a program");
+    assert_eq(n_bin_is("install", CRAB_IC_PROGRAM), 1, "whatever it is called");
+    assert_eq(n_bin_is("version", CRAB_IC_PROGRAM), 1, "a name that is known elsewhere too");
+    assert_eq(n_bin_is("python3.12", CRAB_IC_PROGRAM), 1, "figures after the dot are a version");
+    assert_eq(n_bin_is("python3.0", CRAB_IC_PROGRAM), 1, "from the lowest");
+    assert_eq(n_bin_is("python3.9", CRAB_IC_PROGRAM), 1, "to the highest");
+    assert_eq(n_bin_is("run.sh", CRAB_IC_SOURCE), 1, "one with an ending is what that says");
+    assert_eq(n_bin_is("a.7z", CRAB_IC_ARCHIVE), 1, "a figure may begin an ending that is known");
+    assert_eq(n_bin_is("a.db", CRAB_IC_NONE), 1, "and one that nobody knows stays unknown");
+    assert_eq(n_bin_is(".keep", CRAB_IC_FILE), 1, "a hidden file is no program");
+    assert_eq(crab_icon_for("usr/bin/puka", CRAB_KIND_FILE, 0), CRAB_IC_PROGRAM,
+      "what was found has the folder in its name");
+    assert_eq(crab_icon_for("docs/puka", CRAB_KIND_FILE, 1), CRAB_IC_FILE, "and not the pane's");
+    return 0;
+}
+
+# ⛔ A word in two lists would be whatever comes first, and one written wrongly nothing at all.
+fn t_words(): i64 {
+    test_group("a word in a list");
+    assert_eq(crab_word_in("ab abc ", "ab", 2), 1, "the first");
+    assert_eq(crab_word_in("ab abc ", "abc", 3), 1, "the last, though another begins it");
+    assert_eq(crab_word_in("ab abc ", "ABC", 3), 1, "in capitals");
+    assert_eq(crab_word_in("ab abc ", "abcd", 3), 1, "as many letters as it was told");
+    assert_eq(crab_word_in("ab abc ", "abcd", 4), 0, "and one more is another word");
+    assert_eq(crab_word_in("ab abc ", "b", 1), 0, "the end of one is none");
+    assert_eq(crab_word_in("ab abc ", "", 0), 0, "nor is nothing");
+    assert_eq(crab_word_in("", "ab", 2), 0, "nor is any in an empty list");
+
+    test_group("the lists");
+    var word = 0;
+    var bad = 0;
+    var twice = 0;
+    for (var ending = 0; ending < 2; ending += 1) {
+        for (var ic = CRAB_IC_NONE; ic < CRAB_IC_N; ic += 1) {
+            var w = crab_names(ic);
+            if (ending == 1) { w = crab_ends(ic); }
+            var at = 0;
+            for (var i = 0; load8(w + i) != 0; i += 1) {
+                var ch = load8(w + i);
+                if ((ch >= 65) && (ch <= 90)) { bad = bad + 1; }
+                if (ch != 32) { continue; }
+                if (i == at) { bad = bad + 1; }
+                if (crab_sort_of(w + at, i - at, ending) != ic) { twice = twice + 1; }
+                word = word + 1;
+                at = i + 1;
+            }
+            if (load8(w + at) != 0) { bad = bad + 1; }
+        }
+    }
+    assert(word > 300, "there are many");
+    assert_eq(bad, 0, "each in small letters, with one space after it");
+    assert_eq(twice, 0, "⛔ and each in one list only");
+    return 0;
+}
+
+# ---- the masks ------------------------------------------------------------------------------
+
+fn n_alloc(state, n): i64 {
+    if (load64(state) == 0) { return 0; }
+    store64(state, load64(state) - 1);
+    return fl_alloc(n);
+}
+fn n_realloc(state, old, oldn, n): i64 { return 0; }
+fn n_free(state, p): i64 { return fl_free(p); }
+fn n_reset(state): i64 { return 0; }
+
+fn n_same(a, b, n): i64 {
+    for (var i = 0; i < n; i += 1) { if (load8(a + i) != load8(b + i)) { return 0; } }
+    return 1;
+}
+
+fn n_covered(mask, size): i64 {
+    var n = 0;
+    for (var i = 0; i < size * size; i += 1) { if (load8(mask + i) == 255) { n = n + 1; } }
+    return n;
+}
+
+fn t_masks(): i64 {
+    test_group("the masks");
+    var known = 0;
+    for (var k = 1; k < CRAB_IC_N; k += 1) { known = known + (agnos_icon(crab_icon_name(k)) != 0); }
+    assert_eq(known, CRAB_IC_N - 1, "rekhachitra has each of them, by the name crab asks for");
+    assert_eq(load8(crab_icon_name(CRAB_IC_NONE)), 0, "and a page with letters has no name");
+    assert_eq(crab_ic_made, 0, "nobody asked for them yet");
+    assert_eq(crab_icon(CRAB_IC_FOLDER, CRAB_PIC_SMALL), 0, "so there are none");
+    n_frame(dh_surface_new(300, 200), CRAB_VIEW_LIST, 0, 0);
+    assert(crab_icon(CRAB_IC_FOLDER, CRAB_PIC_SMALL) != 0, "⛔ the first frame makes them");
+    crab_ic_bytes = 0;
+    var heap = alloc_used();
+    assert_eq(crab_icons_make(0), CRAB_IC_N - 1 + CRAB_IC_LARGE,
+      "every icon, and a large one of each that the gallery shows");
+    assert(alloc_used() - heap > 25000, "they are in memory");
+    var wrong = 0;
+    for (var ic = 1; ic < CRAB_IC_N; ic += 1) {
+        var m = crab_icon(ic, CRAB_PIC_SMALL);
+        if (n_covered(m, CRAB_PIC_SMALL) < 8) { wrong = wrong + 1; }
+        if (n_covered(m, CRAB_PIC_SMALL) > 200) { wrong = wrong + 1; }
+        # One that overlaps the next one, or is the same
+        if (ic + 1 < CRAB_IC_N) { if (n_same(m, crab_icon(ic + 1, CRAB_PIC_SMALL), 256) == 1) { wrong = wrong + 1; } }
+        if (ic <= CRAB_IC_LARGE) {
+            if (n_covered(crab_icon(ic, CRAB_PIC_LARGE), CRAB_PIC_LARGE) < 100) { wrong = wrong + 1; }
+        } elif (crab_icon(ic, CRAB_PIC_LARGE) != 0) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "each has a shape of its own in it");
+    assert_eq(crab_icon(CRAB_IC_NONE, CRAB_PIC_SMALL), 0, "a page with letters has none");
+    assert_eq(crab_icon(CRAB_IC_N, CRAB_PIC_SMALL), 0, "nor has what is no icon");
+    # Folders are solid and files are in lines, as the set has them.
+    var mid = 24 * CRAB_PIC_LARGE + 22;
+    assert_eq(load8(crab_icon(CRAB_IC_FOLDER, CRAB_PIC_LARGE) + mid), 255, "a folder is solid");
+    assert_eq(load8(crab_icon(CRAB_IC_FILE, CRAB_PIC_LARGE) + mid), 0, "and a file is in lines");
+    # Against the library itself, drawn anew
+    var two = alloc(CRAB_PIC_LARGE * CRAB_PIC_LARGE);
+    var doc = rkc_read(0, agnos_icon("files/sound"), strlen(agnos_icon("files/sound")), 0);
+    rkc_coverage(doc, two, CRAB_PIC_LARGE, CRAB_PIC_LARGE, CRAB_PIC_LARGE);
+    rkc_free(doc);
+    assert_eq(n_same(two, crab_icon(CRAB_IC_SOUND, CRAB_PIC_LARGE), CRAB_PIC_LARGE * CRAB_PIC_LARGE), 1,
+      "the last one kept is whole");
+    heap = alloc_used();
+    assert_eq(crab_icons_make(0), CRAB_IC_N - 1 + CRAB_IC_LARGE, "once more");
+    assert_eq(alloc_used() - heap, 0, "costs no more memory");
+    return 0;
+}
+
+# ---- in the window --------------------------------------------------------------------------
+
+# Is icon `ic` at (x, y) of the frame, in `ink`, and nothing else of that ink in its box?
+fn n_drawn(sds, ic, size, x, y, ink): i64 {
+    var m = crab_icon(ic, size);
+    if (m == 0) { return 0; }
+    for (var j = 0; j < size; j += 1) {
+        for (var i = 0; i < size; i += 1) {
+            var a = load8(m + j * size + i);
+            var is = sd_surface_pixel_at(sds, x + i, y + j) == ink;
+            if ((a == 255) && (is == 0)) { return 0; }
+            if ((a == 0) && (is == 1)) { return 0; }
+        }
+    }
+    return 1;
+}
+
+fn n_cell(pane, view, i): i64 {
+    if (crab_view_is_grid(view) == 1) { return dh_grid_cell_at(crab_pane_widget(pane), i); }
+    return dh_list_row_at(crab_pane_widget(pane), i);
+}
+
+# Is icon `ic` in the picture of row `i`?
+fn n_row_has(sds, pane, view, i, ic, ink): i64 {
+    var p = dh_widget_first_child(n_cell(pane, view, i));
+    if (dh_widget_kind(p) != CANVAS) { return 0; }
+    var mid = dh_widget_y(p) + dh_widget_h(p) / 2;
+    if (view == CRAB_VIEW_GALLERY) {
+        return n_drawn(sds, ic, CRAB_PIC_LARGE, dh_widget_x(p) + 4, mid - CRAB_PIC_LARGE / 2, ink);
+    }
+    return n_drawn(sds, ic, CRAB_PIC_SMALL, dh_widget_x(p), mid - CRAB_PIC_SMALL / 2, ink);
+}
+
+fn t_rows(): i64 {
+    test_group("before a name");
+    var wide = dh_surface_new(CRAB_WIN_W, 1000);
+    var sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    assert_eq(n_row_has(sds, 0, CRAB_VIEW_LIST, 0, CRAB_IC_FOLDER, dh_theme_on_accent()), 1,
+      "the row that has the keys: the ink of the accent");
+    var got = 0;
+    for (var i = 1; i < N_ROWS - 1; i += 1) {
+        got = got + n_row_has(sds, 0, CRAB_VIEW_LIST, i, n_row_icon(i), dh_theme_mute());
+    }
+    assert_eq(got, N_ROWS - 2, "each of the others has its own, in the quiet ink");
+    assert_eq(n_row_has(sds, 0, CRAB_VIEW_LIST, 2, CRAB_IC_SOURCE, dh_theme_mute()), 0, "and not another's");
+    assert_eq(n_row_has(sds, 1, CRAB_VIEW_LIST, 0, CRAB_IC_PROGRAM, dh_theme_mute()), 1,
+      "the cursor of the other pane has no keys, and its picture is quiet");
+    assert_eq(n_row_has(sds, 1, CRAB_VIEW_LIST, 1, CRAB_IC_PROGRAM, dh_theme_mute()), 1, "a program in /usr/bin");
+    assert_eq(n_row_has(sds, 1, CRAB_VIEW_LIST, 2, CRAB_IC_SOURCE, dh_theme_mute()), 1, "and a script beside it");
+    assert_eq(n_row_has(sds, 0, CRAB_VIEW_LIST, 10, CRAB_IC_FILE, dh_theme_mute()), 1,
+      "the same name elsewhere is a page");
+    # A page with letters has its edge, 16 by 16.
+    var p = dh_widget_first_child(n_cell(0, CRAB_VIEW_LIST, 11));
+    assert_eq(sd_surface_pixel_at(sds, dh_widget_x(p), dh_widget_y(p) + 5), dh_theme_mute(), "a page with letters");
+    assert_eq(sd_surface_pixel_at(sds, dh_widget_x(p) + 15, dh_widget_y(p) + 20), dh_theme_mute(),
+      "as large as it was");
+    assert_eq(sd_surface_pixel_at(sds, dh_widget_x(p) + 1, dh_widget_y(p) + 6), dh_theme_widget(),
+      "on the ground of a field");
+
+    assert_eq(crab_pic_ink(0), dh_theme_mute(), "the quiet ink");
+    assert_eq(crab_pic_ink(1), dh_theme_on_accent(), "and the one that is read on the accent");
+
+    test_group("in the gallery");
+    sds = n_frame(wide, CRAB_VIEW_GALLERY, 3, 0);
+    got = 0;
+    for (var g = 0; g < N_ROWS - 1; g += 1) {
+        if (g != 3) { got = got + n_row_has(sds, 0, CRAB_VIEW_GALLERY, g, n_row_icon(g), dh_theme_mute()); }
+    }
+    assert_eq(got, N_ROWS - 2, "each has its own, large");
+    assert_eq(n_row_has(sds, 0, CRAB_VIEW_GALLERY, 3, CRAB_IC_SOURCE, dh_theme_on_accent()), 1,
+      "in the ink of the accent under the cursor");
+    # ⛔ A window that is not the active one has no keys, and nothing in the accent's ink.
+    dh_window_focus_set(0);
+    sds = n_frame(wide, CRAB_VIEW_GALLERY, 3, 0);
+    assert_eq(n_row_has(sds, 0, CRAB_VIEW_GALLERY, 3, CRAB_IC_SOURCE, dh_theme_mute()), 1,
+      "without the keyboard it is quiet again");
+    dh_window_focus_set(1);
+
+    test_group("what was found");
+    # Its folder is in its name, and the pane's is another one.
+    n_entry(n_buf, 10, "bin/notes", CRAB_KIND_FILE);
+    store64(n_sel, 0);
+    crab_rs_reset(n_rs);
+    crab_rs_pane(n_rs, 0, n_buf, N_ROWS, "/home/u", n_sizes, n_times, CRAB_PANE_OK, 0, 0, n_sel);
+    crab_rs_pane(n_rs, 1, n_bin, 3, "/usr/bin", n_sizes, n_times, CRAB_PANE_OK, 0, 0, n_sel);
+    crab_rs_find(n_rs, 0, "notes", 0, N_ROWS, 0);
+    sds = crab_render(wide, 0, n_rs);
+    assert_eq(n_row_has(sds, 0, CRAB_VIEW_LIST, 10, CRAB_IC_PROGRAM, dh_theme_mute()), 1,
+      "a program found below the pane");
+    n_entry(n_buf, 10, "notes", CRAB_KIND_FILE);
+    return 0;
+}
+
+# Icon `ic` in row `row` of the tree, whose folder is `deep` levels down?
+fn n_tree_has(sds, row, deep, ic, ink): i64 {
+    var t = crab_tree_widget();
+    return n_drawn(sds, ic, CRAB_PIC_SMALL, dh_widget_x(t) + (deep + 1) * DH_TREE_STEP,
+      dh_widget_y(t) + row * CRAB_SB_ROW_H + 3, ink);
+}
+fn n_vol_has(sds, v, ic, ink): i64 {
+    var r = dh_list_row_at(crab_volumes_widget(), v + 1);
+    return n_drawn(sds, ic, CRAB_PIC_SMALL, dh_widget_x(r) + DH_TREE_STEP, dh_widget_y(r) + 3, ink);
+}
+
+fn t_sidebar(): i64 {
+    test_group("in the sidebar");
+    var wide = dh_surface_new(CRAB_WIN_W, CRAB_WIN_H);
+    crab_ft_to(n_ft, 2);
+    var sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    var mute = dh_theme_mute();
+    assert_eq(n_tree_has(sds, 0, 0, CRAB_IC_HOME, mute), 1, "home, though it is open");
+    assert_eq(n_tree_has(sds, 1, 1, CRAB_IC_FOLDER, mute), 1, "a folder");
+    assert_eq(n_tree_has(sds, 2, 1, CRAB_IC_OPEN, mute), 1, "an open one, and where the pane is it is quiet too");
+    assert_eq(n_tree_has(sds, 3, 2, CRAB_IC_FOLDER, mute), 1, "one below it, though it is called Home");
+    assert_eq(n_tree_has(sds, 4, 0, CRAB_IC_FOLDER, mute), 1, "a place that is neither");
+    assert_eq(n_tree_has(sds, 5, 0, CRAB_IC_DISK, mute), 1, "the root is a disk");
+    assert_eq(n_vol_has(sds, 0, CRAB_IC_DISK, mute), 1, "and so is a volume");
+    assert_eq(n_vol_has(sds, 1, CRAB_IC_DISK, mute), 1, "each of them");
+    # The name and the bar of a volume beside its disk, below the names of the places
+    var x = dh_widget_x(crab_tree_widget()) + DH_TREE_STEP + CRAB_PIC_TREE_W;
+    for (var v = 0; v < 2; v += 1) {
+        var row = dh_list_row_at(crab_volumes_widget(), v + 1);
+        var lab = dh_widget_first_child(dh_widget_last_child(row));
+        var bar = dh_widget_next_sibling(lab);
+        assert_eq(dh_widget_x(lab), x, "its name begins where theirs do");
+        assert_eq(dh_widget_x(lab) + dh_widget_w(lab), dh_widget_x(row) + dh_widget_w(row),
+          "and has the rest of the row");
+        assert_eq(dh_widget_x(bar), x, "and so does its bar");
+        assert_eq(dh_widget_w(bar), dh_widget_w(lab), "as long");
+        assert(dh_widget_h(bar) > 0, "and there to be seen");
+    }
+    crab_ft_to_vol(n_ft, 1);
+    sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    assert_eq(n_vol_has(sds, 1, CRAB_IC_DISK, mute), 1, "one where the pane is, without the keys, is quiet too");
+    crab_ft_to(n_ft, 2);
+    # With the keys
+    sds = n_frame(wide, CRAB_VIEW_LIST, 0, 1);
+    assert_eq(n_tree_has(sds, 2, 1, CRAB_IC_OPEN, dh_theme_on_accent()), 1,
+      "under the keys it has the ink of the accent");
+    assert_eq(n_tree_has(sds, 1, 1, CRAB_IC_FOLDER, mute), 1, "and only there");
+    crab_ft_to_vol(n_ft, 1);
+    sds = n_frame(wide, CRAB_VIEW_LIST, 0, 1);
+    assert_eq(n_vol_has(sds, 1, CRAB_IC_DISK, dh_theme_on_accent()), 1, "a volume under them too");
+    assert_eq(n_vol_has(sds, 0, CRAB_IC_DISK, mute), 1, "and not the other one");
+    assert_eq(n_tree_has(sds, 2, 1, CRAB_IC_OPEN, mute), 1, "nor the folder they left");
+    crab_ft_to(n_ft, 2);
+    # It closes, and its picture with it.
+    dh_tree_open(load64(n_ft + CRAB_FT_TREE), crab_ft_id(n_ft, 2), 0);
+    sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    assert_eq(n_tree_has(sds, 2, 1, CRAB_IC_FOLDER, mute), 1, "a folder that was closed is a closed one");
+    dh_tree_open(load64(n_ft + CRAB_FT_TREE), crab_ft_id(n_ft, 2), 1);
+    # ⚠ HOME MAY BE THE ROOT ITSELF, and is still home.
+    n_place(0, "Home", "/");
+    var ft = crab_ft_new(0);
+    crab_ft_merge(ft, 0 - 1, n_places, 3);
+    var keep = n_ft;
+    n_ft = ft;
+    sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    assert_eq(n_tree_has(sds, 0, 0, CRAB_IC_HOME, mute), 1, "a home that is the root");
+    assert_eq(n_tree_has(sds, 2, 0, CRAB_IC_DISK, mute), 1, "beside the root");
+    n_ft = keep;
+    n_place(0, "Home", "/home/u");
+
+    # ⛔ No name is squeezed for one.
+    var with = 0;
+    var wrong = 0;
+    for (var w = 300; w < 1000; w += 9) {
+        var surf = dh_surface_new(w, 300);
+        sds = n_frame(surf, CRAB_VIEW_LIST, 0, 0);
+        if (crab_tree_widget() == 0) { continue; }
+        var left = dh_widget_w(crab_tree_widget()) - DH_TREE_STEP;
+        var has = n_tree_has(sds, 0, 0, CRAB_IC_HOME, mute);
+        with = with + has;
+        if (has != (left - CRAB_PIC_TREE_W >= crab_col_name_min())) { wrong = wrong + 1; }
+        if (has != n_vol_has(sds, 0, CRAB_IC_DISK, mute)) { wrong = wrong + 1; }
+    }
+    assert(with > 20, "most widths of the sidebar have them");
+    assert_eq(wrong, 0, "and those with room for ten letters beside them, no others");
+    return 0;
+}
+
+fn t_crab(): i64 {
+    test_group("the crab");
+    var wide = dh_surface_new(CRAB_WIN_W, CRAB_WIN_H);
+    crab_clear_notice();
+    var sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    var d = crab_door_widget();
+    var x = dh_widget_x(d) + CRAB_DOOR_PAD;
+    var y = dh_widget_y(d) + dh_widget_h(d) / 2;
+    assert_eq(n_drawn(sds, CRAB_IC_CRAB, CRAB_PIC_SMALL, x, y - 8, dh_theme_ink()), 1,
+      "it is on the button of the menu");
+    x = x + CRAB_PIC_SMALL + CRAB_DOOR_GAP;
+    assert_eq(sd_surface_pixel_at(sds, x + 3, y - 2), dh_theme_ink(), "beside it an arrow, one px at the top");
+    assert_eq(sd_surface_pixel_at(sds, x + 2, y - 2), dh_theme_panel(), "and no more");
+    assert_eq(sd_surface_pixel_at(sds, x, y + 1), dh_theme_ink(), "and seven below");
+    assert_eq(sd_surface_pixel_at(sds, x + 6, y + 1), dh_theme_ink(), "so it points up");
+    assert_eq(sd_surface_pixel_at(sds, x + 7, y + 1), dh_theme_panel(), "clear of what comes after");
+    # With the menu there it goes the other way.
+    n_menu = 0;
+    sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    assert(crab_menubar_widget() != 0, "fixture: the row of the menu");
+    assert_eq(crab_door_widget() != 0, 1, "and the button below");
+    assert_eq(sd_surface_pixel_at(sds, x, y - 2), dh_theme_ink(), "seven px at the top");
+    assert_eq(sd_surface_pixel_at(sds, x + 6, y - 2), dh_theme_ink(), "from end to end");
+    assert_eq(sd_surface_pixel_at(sds, x + 3, y + 1), dh_theme_ink(), "and one below");
+    assert_eq(sd_surface_pixel_at(sds, x + 2, y + 1), dh_theme_panel(), "so it points down");
+    assert_eq(n_drawn(sds, CRAB_IC_CRAB, CRAB_PIC_SMALL, dh_widget_x(d) + CRAB_DOOR_PAD, y - 8, dh_theme_ink()), 1,
+      "and the crab stays as it is");
+    n_menu = 0 - 1;
+
+    test_group("Bueller");
+    var words = dh_widget_next_sibling(d);
+    assert(dh_widget_kind(dh_widget_next_sibling(words)) != CANVAS, "he is not there when he says nothing");
+    assert_eq(crab_mascot_says(0), 0, "nothing is not his");
+    assert_eq(crab_mascot_says("Bueller, who is he?"), 0, "nor is what somebody else says");
+    for (var line = 1; line < 3; line += 1) {
+        crab_set_notice(crab_mascot_text(line));
+        sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+        words = dh_widget_next_sibling(crab_door_widget());
+        var he = dh_widget_next_sibling(words);
+        assert_eq(dh_widget_kind(he), CANVAS, "he is beside his words");
+        assert_eq(n_drawn(sds, CRAB_IC_CRAB, CRAB_PIC_SMALL, dh_widget_x(he), dh_widget_y(he) + 3, dh_theme_mute()), 1,
+          "in the quiet ink");
+        assert(dh_widget_x(he) >= dh_widget_x(words) + crab_text_w(crab_mascot_text(line)), "and not on them");
+        assert(dh_widget_x(he) < dh_widget_x(words) + crab_text_w(crab_mascot_text(line)) + 16, "nor far from them");
+    }
+    crab_set_notice("copied");
+    n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    assert_eq(dh_widget_next_sibling(dh_widget_next_sibling(crab_door_widget())), 0,
+      "what crab has to say is said without him");
+    # In a window without room his words come first.
+    crab_set_notice(crab_mascot_text(2));
+    var small = dh_surface_new(150, 200);
+    n_frame(small, CRAB_VIEW_LIST, 0, 0);
+    words = dh_widget_next_sibling(crab_door_widget());
+    assert_eq(dh_widget_next_sibling(words), 0, "without room he stays away");
+    assert_eq(dh_widget_w(words), 150 - CRAB_DOOR_W, "and the line has it all");
+    crab_clear_notice();
+    return 0;
+}
+
+# ---- at an edge -----------------------------------------------------------------------------
+# ⛔ dhancha cannot cut what a canvas draws: each picture has to stay in the clip it is given.
+
+# The pixels of `n_keep`, a frame, that `sds` has otherwise outside of the box of `w`.
+var n_keep = 0;
+fn n_copy(sds): i64 {
+    var bytes = sd_surface_width(sds) * sd_surface_height(sds) * 4;
+    if (n_keep == 0) { n_keep = alloc(CRAB_WIN_W * CRAB_WIN_H * 4); }
+    memcpy(n_keep, sd_surface_pixels(sds), bytes);
+    return 0;
+}
+fn n_in(w, x, y): i64 {
+    return (x >= dh_widget_x(w)) && (x < dh_widget_x(w) + dh_widget_w(w)) && (y >= dh_widget_y(w))
+    && (y < dh_widget_y(w) + dh_widget_h(w));
+}
+fn n_beyond(sds, w): i64 {
+    var n = 0;
+    var wide = sd_surface_width(sds);
+    for (var y = 0; y < sd_surface_height(sds); y += 1) {
+        for (var x = 0; x < wide; x += 1) {
+            if (n_in(w, x, y) == 1) { continue; }
+            var at = (y * wide + x) * 4;
+            if (load32(n_keep + at) != load32(sd_surface_pixels(sds) + at)) { n = n + 1; }
+        }
+    }
+    return n;
+}
+fn n_changed(sds): i64 {
+    var n = 0;
+    for (var i = 0; i < sd_surface_width(sds) * sd_surface_height(sds); i += 1) {
+        if (load32(n_keep + i * 4) != load32(sd_surface_pixels(sds) + i * 4)) { n = n + 1; }
+    }
+    return n;
+}
+
+# `draw` for widget `w`, `cx` and `cy` px into it cut to `cw` by `ch`, on a surface of one colour. 1 when something was
+# drawn and nothing beyond the clip. `at` is a tree's record of where, and then `w` is the sidebar's folders.
+fn n_clips(sds, draw, w, at, x, y, cw, ch): i64 {
+    var wide = sd_surface_width(sds);
+    var px = sd_surface_pixels(sds);
+    for (var i = 0; i < wide * sd_surface_height(sds); i += 1) { store32(px + i * 4, 0xFF0B1621); }
+    if (at == 0) { fncall6(draw, w, sds, x, y, cw, ch); }
+    else {
+        store64(at + DH_TP_CLX, x);
+        store64(at + DH_TP_CLY, y);
+        store64(at + DH_TP_CLW, cw);
+        store64(at + DH_TP_CLH, ch);
+        fncall3(draw, w, 1, at);
+    }
+    var got = 0;
+    for (var py = 0; py < sd_surface_height(sds); py += 1) {
+        for (var qx = 0; qx < wide; qx += 1) {
+            if (load32(px + (py * wide + qx) * 4) == 0xFF0B1621) { continue; }
+            if ((qx < x) || (qx >= x + cw) || (py < y) || (py >= y + ch)) { return 0; }
+            got = got + 1;
+        }
+    }
+    return got > 0;
+}
+
+# The same for a clip that leaves only the middle of a picture of `size` px at the left of `w`.
+fn n_middle(sds, draw, w, size): i64 {
+    var mid = dh_widget_y(w) + dh_widget_h(w) / 2;
+    return n_clips(sds, draw, w, 0, dh_widget_x(w) + size / 4, mid - size / 4, size / 2, size / 2);
+}
+
+fn t_edges(): i64 {
+    test_group("at the edge of a list");
+    # ⭐ WHAT IS SCROLLED CHANGES NOTHING BEYOND ITS OWN BOX, its heading and the status line above all.
+    for (var v = 0; v < 2; v += 1) {
+        var view = CRAB_VIEW_LIST;
+        if (v == 1) { view = CRAB_VIEW_GALLERY; }
+        var low = dh_surface_new(CRAB_WIN_W, 300);
+        n_copy(n_frame(low, view, 4, 0));
+        var wrong = 0;
+        for (n_scroll = 7; n_scroll < 90; n_scroll += 11) {
+            var sds = n_frame(low, view, 4, 0);
+            if (n_changed(sds) == 0) { wrong = wrong + 1; }
+            wrong = wrong + n_beyond(sds, crab_pane_widget(0));
+        }
+        n_scroll = 0;
+        assert_eq(wrong, 0, "a pane, scrolled from row to row");
+    }
+    var low = dh_surface_new(CRAB_WIN_W, 120);
+    crab_ft_to(n_ft, 2);
+    n_copy(n_frame(low, CRAB_VIEW_LIST, 0, 0));
+    assert(dh_tree_scroll_by(crab_tree_widget(), 0, 9) > 0, "fixture: a tree that is higher than its box");
+    var sds = n_frame(low, CRAB_VIEW_LIST, 0, 0);
+    assert(n_changed(sds) > 0, "it has scrolled");
+    assert_eq(n_beyond(sds, crab_tree_widget()), 0, "and nothing beyond it is another");
+    dh_tree_scroll_by(crab_tree_widget(), 0, 0 - 99);
+    crab_ft_to_vol(n_ft, 0);
+    n_copy(n_frame(low, CRAB_VIEW_LIST, 0, 0));
+    crab_ft_to_vol(n_ft, 1);
+    sds = n_frame(low, CRAB_VIEW_LIST, 0, 0);
+    assert(dh_list_offset(crab_volumes_widget()) > 0, "fixture: the volumes have scrolled");
+    assert_eq(n_beyond(sds, crab_volumes_widget()), 0, "the same");
+    crab_ft_to(n_ft, 2);
+
+    test_group("each picture in its clip");
+    var wide = dh_surface_new(CRAB_WIN_W, CRAB_WIN_H);
+    sds = n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    var folder = dh_widget_first_child(n_cell(0, CRAB_VIEW_LIST, 0));
+    var page = dh_widget_first_child(n_cell(0, CRAB_VIEW_LIST, 11));
+    var vol = dh_widget_next_sibling(dh_widget_first_child(dh_list_row_at(crab_volumes_widget(), 1)));
+    assert_eq(n_middle(sds, &crab_pic_draw, folder, CRAB_PIC_SMALL), 1, "the one of a row");
+    assert_eq(n_middle(sds, &crab_pic_draw, page, CRAB_PIC_SMALL), 1, "a page with letters");
+    assert_eq(n_middle(sds, &crab_icon_draw, vol, CRAB_PIC_SMALL), 1, "a volume's disk");
+    assert_eq(n_middle(sds, &crab_door_draw, crab_door_widget(), CRAB_PIC_SMALL), 1, "the button's crab");
+    var d = crab_door_widget();
+    assert_eq(n_clips(sds, &crab_door_draw, d, 0, dh_widget_x(d) + 26, dh_widget_y(d) + 10, 3, 2), 1, "and its arrow");
+    var at: i64[11];                       # a DhTreePic
+    at[DH_TP_SDS / 8] = sds;
+    at[DH_TP_X / 8] = 100;
+    at[DH_TP_Y / 8] = 100;
+    at[DH_TP_W / 8] = CRAB_PIC_TREE_W;
+    at[DH_TP_H / 8] = CRAB_SB_ROW_H;
+    at[DH_TP_INK / 8] = dh_theme_ink();
+    at[DH_TP_OPEN / 8] = 0;
+    assert_eq(n_clips(sds, &crab_ft_pic, n_ft, &at, 104, 108, 7, 5), 1, "a folder's in the tree");
+    sds = n_frame(wide, CRAB_VIEW_GALLERY, 0, 0);
+    assert_eq(n_middle(sds, &crab_pic_draw, dh_widget_first_child(n_cell(0, CRAB_VIEW_GALLERY, 0)), CRAB_PIC_LARGE), 1,
+      "a large one");
+    return 0;
+}
+
+fn t_cost(): i64 {
+    test_group("what a frame costs");
+    var wide = dh_surface_new(CRAB_WIN_W, CRAB_WIN_H);
+    for (var v = 0; v < 4; v += 1) { n_frame(wide, crab_view_at(v), 0, v % 2); }
+    var heap = alloc_used();
+    for (var i = 0; i < 40; i += 1) {
+        if (i % 5 == 0) { crab_set_notice(crab_mascot_text(1)); } else { crab_clear_notice(); }
+        n_frame(wide, crab_view_at(i % 4), i % N_ROWS, i % 2);
+    }
+    crab_clear_notice();
+    assert_eq(alloc_used() - heap, 0, "forty frames with every icon cost the heap nothing");
+    return 0;
+}
+
+# ---- without them ---------------------------------------------------------------------------
+
+fn t_without(): i64 {
+    test_group("when there is no memory for them");
+    var left: i64[1];
+    var a = allocator_new(&n_alloc, &n_realloc, &n_free, &n_reset, &left);
+    var all = CRAB_IC_N - 1 + CRAB_IC_LARGE;
+    left[0] = 1000000;
+    assert_eq(crab_icons_make(a), all, "with memory all of them are made");
+    # It ends at every one of the first places, and after that here and there.
+    var wrong = 0;
+    var some = 0;
+    var most = 1000000 - left[0];
+    for (var n = 0; n < most; n += 1 + n / 20) {
+        left[0] = n;
+        var got = crab_icons_make(a);
+        var there = 0;
+        for (var ic = 1; ic < CRAB_IC_N; ic += 1) {
+            there = there + (crab_icon(ic, CRAB_PIC_SMALL) != 0) + (crab_icon(ic, CRAB_PIC_LARGE) != 0);
+        }
+        if (there != got) { wrong = wrong + 1; }
+        if (got == all) { wrong = wrong + 1; }
+        if (got > 0) { some = some + 1; }
+    }
+    assert_eq(wrong, 0, "one that was not made is not there");
+    assert(some > 5, "and those before it are");
+    left[0] = 0;
+    assert_eq(crab_icons_make(a), 0, "without any there are none");
+
+    var wide = dh_surface_new(CRAB_WIN_W, CRAB_WIN_H);
+    var mute = dh_theme_mute();
+    var sds = n_frame(wide, CRAB_VIEW_LIST, 1, 0);
+    assert_eq(crab_icon(CRAB_IC_FOLDER, CRAB_PIC_SMALL), 0, "⛔ and a frame does not ask again");
+    # A folder of two boxes, 14 by 12, with its tab at the left
+    var p = dh_widget_first_child(n_cell(0, CRAB_VIEW_LIST, 0));
+    var x = dh_widget_x(p);
+    var y = dh_widget_y(p) + dh_widget_h(p) / 2 - 6;
+    assert_eq(sd_surface_pixel_at(sds, x, y), mute, "a folder of two boxes");
+    assert_eq(sd_surface_pixel_at(sds, x + 10, y), dh_theme_panel(), "with a tab");
+    assert_eq(sd_surface_pixel_at(sds, x + 13, y + 11), mute, "fourteen by twelve");
+    assert_eq(sd_surface_pixel_at(sds, x + 14, y + 11), dh_theme_panel(), "and no larger");
+    # A file is a page: its edge, and the ground of a field in it.
+    p = dh_widget_first_child(n_cell(0, CRAB_VIEW_LIST, 3));
+    x = dh_widget_x(p);
+    y = dh_widget_y(p) + dh_widget_h(p) / 2 - 8;
+    assert_eq(sd_surface_pixel_at(sds, x, y), mute, "a page");
+    assert_eq(sd_surface_pixel_at(sds, x + 15, y + 15), mute, "sixteen by sixteen");
+    assert_eq(sd_surface_pixel_at(sds, x + 1, y + 1), dh_theme_widget(), "with the ground of a field");
+    # The sidebar is as it was without pictures: the name follows its arrow.
+    var t = crab_tree_widget();
+    var ink = 0;
+    for (var tx = 0; tx < 12; tx += 1) {
+        for (var ty = 0; ty < CRAB_SB_ROW_H; ty += 1) {
+            var px = sd_surface_pixel_at(sds, dh_widget_x(t) + DH_TREE_STEP + tx, dh_widget_y(t) + ty);
+            if (px == dh_theme_ink()) { ink = ink + 1; }
+        }
+    }
+    assert(ink > 0, "the names of the tree are where they were");
+    # Cut at an edge like the others
+    var blank = n_frame(dh_surface_new(CRAB_WIN_W, CRAB_WIN_H), CRAB_VIEW_LIST, 1, 0);
+    assert_eq(n_middle(blank, &crab_pic_draw, dh_widget_first_child(n_cell(0, CRAB_VIEW_LIST, 0)), CRAB_PIC_SMALL), 1,
+      "the folder stays in its clip");
+    assert_eq(n_middle(blank, &crab_pic_draw, dh_widget_first_child(n_cell(0, CRAB_VIEW_LIST, 11)), CRAB_PIC_SMALL), 1,
+      "and the page");
+    assert_eq(n_middle(blank, &crab_door_draw, crab_door_widget(), CRAB_PIC_SMALL), 1, "and the bars");
+    assert_eq(dh_widget_kind(dh_widget_first_child(dh_list_row_at(crab_volumes_widget(), 1))), LABEL,
+      "a volume has its name alone");
+    # The door has the three bars, and Bueller only words.
+    var d = crab_door_widget();
+    x = dh_widget_x(d) + CRAB_DOOR_PAD;
+    y = dh_widget_y(d) + dh_widget_h(d) / 2;
+    var bars = 0;
+    for (var by = dh_widget_y(d); by < dh_widget_y(d) + dh_widget_h(d); by += 1) {
+        if (sd_surface_pixel_at(sds, x + 8, by) == dh_theme_ink()) {
+            if (sd_surface_pixel_at(sds, x + 8, by - 1) != dh_theme_ink()) { bars = bars + 1; }
+        }
+    }
+    assert_eq(bars, 3, "the door has three bars");
+    crab_set_notice(crab_mascot_text(1));
+    n_frame(wide, CRAB_VIEW_LIST, 0, 0);
+    assert_eq(dh_widget_next_sibling(dh_widget_next_sibling(crab_door_widget())), 0, "and Bueller his words");
+    crab_clear_notice();
+    assert_eq(crab_icons_make(0), all, "and they can be made again");
+    return 0;
+}
+
+# ---- the thumbnail of an icon ---------------------------------------------------------------
+
+# An icon file with two pictures, both BMPs of 32 bits: one of 2 by 2 in blue, and after it one of 4 by 4 in red, or
+# before it when `flip` is 1. `kind` 1 for an icon, 2 for a cursor. -> its length.
+var N_DIR = 38;                # its directory
+fn n_ico(b, kind, flip): i64 {
+    memset(b, 0, 512);
+    store16(b + 2, kind);
+    store16(b + 4, 2);
+    var at = N_DIR;
+    for (var k = 0; k < 2; k += 1) {
+        var side = 2 + 2 * (k ^ flip);
+        store8(b + 6 + 16 * k, side);
+        store8(b + 7 + 16 * k, side);
+        store32(b + 18 + 16 * k, at);
+        at = n_dib(b, at, side, side);
+        for (var i = 0; i < side * side; i += 1) {
+            var px = 0xFF0000FF;
+            if (side == 4) { px = 0xFFFF0000; }
+            store32(b + at - side * side * 4 - side * 4 + i * 4, px);
+        }
+    }
+    return at;
+}
+# A picture `w` by `h` of 32 bits at `at`: its header, and room for its colours and for the mask below them. -> the end.
+fn n_dib(b, at, w, h): i64 {
+    store32(b + at, 40);
+    store32(b + at + 4, w);
+    store32(b + at + 8, h * 2);
+    store16(b + at + 12, 1);
+    store16(b + at + 14, 32);
+    return at + 40 + w * h * 4 + h * 4;
+}
+
+fn n_write(path, b, n): i64 {
+    var fd = sys_open(path, O_WRONLY | O_CREAT | O_TRUNC, 0x1A4);
+    if (fd < 0) { return 0; }
+    sys_write(fd, b, n);
+    return sys_close(fd) == 0;
+}
+
+fn t_ico(): i64 {
+    test_group("the thumbnail of an icon");
+    var b = alloc(512);
+    var scr = alloc(CRAB_PATH_MAX);
+    var n = n_ico(b, 1, 0);
+    assert_eq(n_write("build/crab-icons.ICO", b, n), 1, "fixture: an icon");
+    assert_eq(n_write("build/crab-icons.cur", b, n_ico(b, 2, 1)), 1, "fixture: a cursor, the large picture first");
+    crab_thumb_forget();
+    assert_eq(crab_thumb_step("build", "crab-icons.ICO", scr), CRAB_TH_OK, "an icon has one");
+    var mid = (32 * CRAB_THUMB_W + 32) * 4;
+    assert_eq(load32(crab_thumb_pixels() + mid), 0xFFFF0000, "of the largest picture in it, which is red");
+    assert_eq(crab_thumb_step("build", "crab-icons.cur", scr), CRAB_TH_OK, "and a cursor");
+    assert_eq(load32(crab_thumb_pixels() + mid), 0xFFFF0000, "the same");
+    assert_eq(crab_dm_held(), 0, "nothing is held after it");
+    crab_pvc_clear();
+    assert_eq(crab_pv_step("build", "crab-icons.ICO", scr), CRAB_PVD_OK, "its size is there");
+    assert_eq(crab_pvc_w(crab_pv_slot_for("build", "crab-icons.ICO", scr)), 4, "the largest one's");
+    assert_eq(crab_pvc_h(crab_pv_slot_for("build", "crab-icons.ICO", scr)), 4, "both ways");
+    assert_eq(crab_pv_step("build", "crab-icons.cur", scr), CRAB_PVD_OK, "and a cursor's");
+    assert_eq(crab_pvc_w(crab_pv_slot_for("build", "crab-icons.cur", scr)), 4, "the same");
+    var need = 4 * 4 * 4 * 5 + n + CRAB_THUMB_SLACK;
+    n_ico(b, 1, 0);
+    assert_eq(crab_thumb_reserve(b, n), need, "and a decode has the memory for that one");
+    n_ico(b, 1, 1);
+    assert_eq(crab_thumb_reserve(b, n), need, "wherever it is");
+    sys_unlink("build/crab-icons.ICO");
+    sys_unlink("build/crab-icons.cur");
+    return 0;
+}
+
+fn n_size(b, n): i64 {
+    var out: i64[2];
+    if (crab_img_dims(b, n, &out) == 0) { return 0; }
+    return out[0] * 10000 + out[1];
+}
+
+fn t_ico_size(): i64 {
+    test_group("the size of an icon");
+    var b = alloc(512);
+    var n = n_ico(b, 1, 0);
+    assert_eq(n_size(b, n), 40004, "that of its largest picture");
+    assert_eq(n_size(b, n_ico(b, 1, 1)), 40004, "wherever it is");
+    assert_eq(n_size(b, n_ico(b, 2, 0)), 40004, "and a cursor's");
+    # ⛔ The directory is not believed about it.
+    n_ico(b, 1, 0);
+    store16(b + 6, 0);
+    store16(b + 22, 0x0101);
+    assert_eq(n_size(b, n), 40004, "whatever its directory says");
+    var second = load32(b + 34);
+    store32(b + second + 8, 0 - 8);
+    assert_eq(n_size(b, n), 40004, "with its rows from the top too");
+    store32(b + second + 4, 0 - 4);
+    assert_eq(n_size(b, n), 20002, "but not with a width below nothing");
+    store32(b + second + 4, 4);
+    store32(b + second, 41);
+    assert_eq(n_size(b, n), 20002, "nor is it one when nobody knows its header");
+    store32(b + second, 124);
+    assert_eq(n_size(b, n), 40004, "a longer header is known");
+    # The first entry, read as the header of one, of 900 by 900
+    store32(b + 6, 40);
+    store32(b + 10, 900);
+    store32(b + 14, 1800);
+    store32(b + 34, 6);
+    assert_eq(n_size(b, n), 20002, "no picture is in the directory");
+    store32(b + 34, second);
+    # A PNG, and larger than a directory can say
+    store64(b + second, 0x0A1A0A0D474E5089);
+    store32(b + second + 12, 0x52444849);
+    store32(b + second + 16, 0x00020000);
+    store32(b + second + 20, 0x2C010000);
+    assert_eq(n_size(b, n), 5120300, "a PNG in it");
+    store8(b + second + 12, 74);
+    assert_eq(n_size(b, n), 20002, "and only with its header first");
+
+    test_group("the size in an icon's directory");
+    n_ico(b, 1, 0);
+    store16(b + 6, 0x0907);
+    store16(b + 22, 0);
+    assert_eq(n_size(b, N_DIR), 2560256, "counts for what was not read, and 0 is 256");
+    assert_eq(n_size(b, N_DIR - 1), 70009, "one cut in its second entry has the first");
+    assert_eq(n_size(b, 21), 0, "and one cut in the first has none");
+    n_ico(b, 1, 0);
+    store16(b + 22, 0x0808);
+    assert_eq(n_size(b, second + 24), 40004, "a picture says it in its first 24 bytes");
+    assert_eq(n_size(b, second + 23), 80008, "and not in fewer");
+    store16(b + 4, 0);
+    assert_eq(n_size(b, n), 0, "an empty one has none");
+    store16(b + 4, 2);
+    store8(b + 2, 3);
+    assert_eq(n_size(b, n), 0, "and another number in front is another file");
+    return 0;
+}
+
+# A picture of 4 by 2, from the left: nothing, though its colour is white; black that covers half; black; and red.
+fn n_open(b): i64 {
+    memset(b, 0, 512);
+    store16(b + 2, 1);
+    store16(b + 4, 1);
+    store32(b + 18, 22);
+    for (var i = 0; i < 2; i += 1) {
+        store32(b + 62 + i * 16, 0x00FFFFFF);
+        store32(b + 66 + i * 16, 0x80000000);
+        store32(b + 70 + i * 16, 0xFF000000);
+        store32(b + 74 + i * 16, 0xFFFF0000);
+    }
+    return n_dib(b, 22, 4, 2);
+}
+
+# Half of each part of the colour `c`, as the ground shows through what covers half
+fn n_half(c): i64 {
+    var out = 0;
+    for (var s = 0; s < 24; s += 8) { out = out | (((c >> s) & 255) * 127 / 255 << s); }
+    return out;
+}
+
+fn n_open_on(sds, i, ground): i64 {
+    var p = dh_widget_first_child(n_cell(0, CRAB_VIEW_GALLERY, i));
+    var x = dh_widget_x(p);
+    var y = dh_widget_y(p);
+    assert_eq(dh_widget_kind(p), CANVAS, "its picture");
+    assert_eq(sd_surface_pixel_at(sds, x + 40, y + 32), 0, "black is black");
+    assert_eq(sd_surface_pixel_at(sds, x + 56, y + 32), 0xFF0000, "and red is red");
+    assert_eq(sd_surface_pixel_at(sds, x + 8, y + 32), ground, "⛔ where it is open there is the ground");
+    assert_eq(sd_surface_pixel_at(sds, x + 24, y + 32), n_half(ground), "where it covers half, half of that");
+    assert_eq(sd_surface_pixel_at(sds, x + 40, y + 8), ground, "and above it, where it does not reach");
+    assert_eq(sd_surface_pixel_at(sds, x + 40, y + 56), ground, "and below");
+    var open = 0;
+    for (var k = 0; k < sd_surface_width(sds) * sd_surface_height(sds); k += 1) {
+        if (load8(sd_surface_pixels(sds) + k * 4 + 3) != 255) { open = open + 1; }
+    }
+    assert_eq(open, 0, "⛔ the frame is opaque");
+    return 0;
+}
+
+fn t_open(): i64 {
+    test_group("a picture that is open in places");
+    var b = alloc(512);
+    var scr = alloc(CRAB_PATH_MAX);
+    assert_eq(n_write("build/crab-open.ico", b, n_open(b)), 1, "fixture: an icon");
+    crab_thumb_forget();
+    assert_eq(crab_thumb_step("build", "crab-open.ico", scr), CRAB_TH_OK, "it has a thumbnail");
+    n_entry(n_buf, 0, "crab-open.ico", CRAB_KIND_FILE);
+    var wide = dh_surface_new(CRAB_WIN_W, CRAB_WIN_H);
+    var sds = 0;
+    for (var t = 0; t < 2; t += 1) {
+        # ⭐ The same thumbnail: another theme is another ground, and nothing is decoded again.
+        if (t == 1) { rupa_theme_set_active_name("shanta-light"); }
+        for (var sel = 0; sel < 2; sel += 1) {
+            store64(n_sel, 0);
+            crab_rs_reset(n_rs);
+            crab_rs_pane(n_rs, 0, n_buf, N_ROWS, "build", n_sizes, n_times, CRAB_PANE_OK, 0, sel, n_sel);
+            crab_rs_pane(n_rs, 1, n_bin, 3, "/usr/bin", n_sizes, n_times, CRAB_PANE_OK, 0, 0, n_sel);
+            crab_rs_view(n_rs, CRAB_VIEW_GALLERY);
+            var ground = dh_theme_panel();
+            if (sel == 0) { ground = dh_theme_accent(); }
+            sds = crab_render(wide, 0, n_rs);
+            n_open_on(sds, 0, ground & 0xFFFFFF);
+        }
+    }
+    rupa_theme_set_active_name("mudra-dark");
+    var w = dh_widget_first_child(n_cell(0, CRAB_VIEW_GALLERY, 0));
+    assert_eq(n_clips(sds, &crab_thumb_draw, w, 0, dh_widget_x(w) + 36, dh_widget_y(w) + 20, 9, 7), 1,
+      "and it stays in its clip");
+    n_entry(n_buf, 0, "src", CRAB_KIND_DIR);
+    sys_unlink("build/crab-open.ico");
+    return 0;
+}
+
+fn main(): i64 {
+    alloc_init();
+    crab_set_frame_font(0);
+    n_setup();
+    t_endings();
+    t_programs();
+    t_words();
+    t_masks();
+    t_rows();
+    t_sidebar();
+    t_crab();
+    t_edges();
+    t_cost();
+    t_without();
+    t_ico();
+    t_ico_size();
+    t_open();
+    return assert_summary();
+}
+
+fn _entry(): i64 { var r = main(); syscall(SYS_EXIT, r); return 0; }
+_entry();

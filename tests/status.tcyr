@@ -1,5 +1,6 @@
-# tests/status.tcyr — what the window says about a pane: its header, the line along the bottom, and the picture before a name.
-# HOST. The frames are the production render's; whose colour is where is `tests/accent.tcyr`.
+# tests/status.tcyr — what the window says about a pane: its header, the line along the bottom, and the picture before a
+# name. HOST. The frames are the production render's; whose colour is where is `tests/accent.tcyr`, and which picture an
+# entry has is `tests/icons.tcyr`.
 include "src/app.cyr"
 
 var s_rs = 0;
@@ -246,6 +247,13 @@ fn t_window(): i64 {
     return 0;
 }
 
+# What the picture `p` was told: the entry's name and its kind.
+fn s_pic(p, name, kind): i64 {
+    var pc = dh_widget_userdata(p);
+    if (load64(pc + CRAB_PC_KIND) != kind) { return 0; }
+    return crab_streq_n(load64(pc + CRAB_PC_NAME), name, CRAB_NAME_MAX);
+}
+
 fn s_name(view, i): i64 {
     if (crab_view_is_grid(view) == 1) { return dh_widget_first_child(dh_grid_cell_at(crab_pane_widget(0), i)); }
     return dh_widget_first_child(dh_list_row_at(crab_pane_widget(0), i));
@@ -257,12 +265,12 @@ fn t_pictures(): i64 {
     s_frame(wide, "/home/u", CRAB_VIEW_LIST);
     var p = s_name(CRAB_VIEW_LIST, 0);
     assert_eq(dh_widget_kind(p), CANVAS, "a folder has one");
-    assert_eq(dh_widget_userdata(p), CRAB_PIC_FOLDER, "of a folder");
+    assert_eq(s_pic(p, "src", CRAB_KIND_DIR), 1, "of a folder");
     assert_eq(s_text(dh_widget_next_sibling(p), "src"), 1, "and needs no slash beside it");
     p = s_name(CRAB_VIEW_LIST, 1);
-    assert_eq(dh_widget_userdata(p), s_two(84, 88), "a file has a page with its letters");
+    assert_eq(s_pic(p, "a.txt", CRAB_KIND_FILE), 1, "a file has one of its own");
     p = s_name(CRAB_VIEW_LIST, 3);
-    assert_eq(dh_widget_userdata(p), 0, "a link has a page");
+    assert_eq(s_pic(p, "to", CRAB_KIND_LINK), 1, "a link has one");
     assert_eq(s_text(dh_widget_next_sibling(p), "to@"), 1, "and still says that it is one");
     # The word NAME stands above the names, not above the pictures.
     var chdr = dh_widget_next_sibling(crab_lhdr);
@@ -296,7 +304,7 @@ fn t_pictures(): i64 {
 
     s_frame(wide, "/home/u", CRAB_VIEW_GALLERY);
     p = s_name(CRAB_VIEW_GALLERY, 0);
-    assert_eq(dh_widget_userdata(p), CRAB_PIC_FOLDER, "the gallery has a large one");
+    assert_eq(s_pic(p, "src", CRAB_KIND_DIR), 1, "the gallery has a large one");
     assert_eq(dh_widget_h(p), CRAB_THUMB_H, "as high as a picture of a file is");
     assert_eq(s_text(dh_widget_next_sibling(p), "src"), 1, "without the slash too");
     s_frame(wide, "/home/u", CRAB_VIEW_GRID);

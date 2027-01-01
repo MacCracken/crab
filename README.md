@@ -122,8 +122,10 @@ entry. Panes start at `/bin` and `/` unless you name them: `crab [LEFT] [RIGHT]`
 every row line up. NAME is the **remainder** column, so it grows with the pane; a truncated name is
 still marked with `~`. ⚠ **Columns that do not fit are dropped, not squeezed**, and below 600 px the
 second pane leaves entirely in favour of an A/B switcher — both thresholds derived from what a pane
-can honestly show rather than copied from a mockup. Each name has a small **picture** before it, of a folder or of a page with
-two letters of the file's ending. The **status line** says how many entries there are, how many are selected and how large they
+can honestly show rather than copied from a mockup. Each name has an **icon** before it: a folder, a link,
+or a file by what it is (text, source, font, picture, sound, video, archive, program), which its ending says.
+A name without one in a `bin` is a program. An ending crab does not know is a page with its first two letters.
+The **status line** says how many entries there are, how many are selected and how large they
 are, and what is free on the volume; at its right are the name, size and date of the row under the cursor. ⛔ **Dotfiles are never hidden**, deliberately: hiding them
 is only safe where there is a way to reveal them, and crab has no such affordance. crab opens its window on the
 `aethersafha` desktop through `cylander` and presents on a real agnos kernel, observed under QEMU at `-smp 4`.
@@ -165,7 +167,8 @@ there is honestly no parent. ⚠ In a window too narrow to hold both honestly th
 opening a folder of a thousand files costs one frame and the thumbnails fill in as you look at them.
 
 **The preview column** (M5): `p` opens a right-hand inspector for the selected entry — NAME · KIND ·
-SIZE · MODIFIED · DIMENSIONS · CAMERA · SHOT, and a **thumbnail** for PNG, JPEG, GIF and BMP.
+SIZE · MODIFIED · DIMENSIONS · CAMERA · SHOT, and a **thumbnail** for PNG, JPEG, GIF, BMP, ICO and CUR.
+Where a picture is transparent, the window shows through. Of an icon file it is the largest picture.
 Camera and shutter time come from a JPEG's EXIF, in either byte order. ⭐ Dimensions are read
 straight out of the file header with no decoder at all; thumbnails go through `chitra` and are
 **decoded off the idle tick**, so neither ever lands on the arrow-key path. ⚠ **The width rule is

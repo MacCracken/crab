@@ -2,6 +2,46 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.15.0] — 2027-01-01 — the icons
+
+### What an operator sees
+
+- **Icons.** A folder, a link, and a file by what it is, before each name of a list and large in the gallery: text, source, font, picture, sound,
+  video, archive, program, and a plain page for any other. Folders are solid and files are drawn in lines, so a folder stands out at a glance.
+  They are AGNOS's own set.
+- **What a file is goes by its ending**, in capitals or not. Some names are known without one (README, LICENSE, Makefile). In a folder called `bin` or
+  `sbin` a name without an ending is a program, and so is one whose ending is a version, as `python3.12`. An ending crab does not know is a page
+  with its first two letters, as before.
+- **In the sidebar too**: a folder before each name, the open one while it is open, a home for Home, and a disk for the root and for each volume. ⚠ Where
+  the sidebar has no room for ten letters beside them they are left out, as in a pane.
+- **The button that opens the menu is a crab**, with an arrow beside it that points the way the menu goes: up, for it comes out at the top, and down
+  while it is there. The button is 36 px wide, from 22. And Bueller is beside his words in the status line, when he has any, and nowhere else.
+- **ICO and CUR files have a thumbnail**, of the largest picture in them, and that picture's dimensions in the preview.
+- **A thumbnail has no black ground any more.** Where a picture is open, as nearly every icon is around its shape, one sees the window, in any theme and
+  under the cursor too, and so above and below a picture that is wider than high. Until now a black icon was a black square.
+
+### Changed
+
+- `src/pictures.cyr`: which icon an entry has, the endings, and the masks. `crab_icons_make` draws each icon once for each size, as coverage, in
+  the first frame; any frame lays the mask on in an ink of the theme ([ADR 0001](docs/adr/0001-compositor-owns-theming.md)). ⚠ Where there was no memory
+  for one stands what stood there before: a folder of two boxes, a page, three bars on the button.
+- New: rekhachitra **0.1.1**, which reads SVG and has the icons as text, so that they are compiled in. dhancha 0.16.0 → **0.17.0**, for pictures in a tree
+  and for drawing a mask; chitra 1.4.2 → **1.6.0**, for ICO and CUR.
+- `crab_thumb_scale` keeps how much of each pixel a picture covers, and `crab_thumb_draw` puts the ground under it. The frame stays opaque.
+- How large an icon is, for the preview and for the memory its decode may use, is what its largest picture says (`crab_ico_dims`). The directory in front has
+  no number above 256, and is asked only about a picture that begins behind the 64 KB the preview reads.
+
+### Measured
+
+- Host **643,912 B**, agnos **919,712 B** under DCE: +239,656 and +247,856. ⚠ **Most of it is rekhachitra**: 229,152 B on the host and 229,160 on agnos.
+  dhancha and chitra together are nothing on the host and 8,216 B on agnos, and crab's own part is about 10 KB on each (10,504 and 10,480).
+- The first frame on a desktop processor: 13.3 ms from 8.8 with the bitmap face, 38.4 ms from 34.0 with Liberation Sans, both at 940 by 520 with the sidebar
+  and two panes of 16. Later ones take as long as before: 7.9 and 33.1 ms, from 8.1 and 33.5. They cost the heap 0 B. The first takes 0.9 MB more with the
+  bitmap face and 0.3 MB with the other, which has most of what sadish keeps already.
+- The ground under a thumbnail costs a gallery with twelve of them about half a millisecond a frame, of 15.
+- `tests/icons.tcyr`, new, **273 / 0**; crab **2498**, accent 789, find 121, folders 193, hardening 330, status 99, toolbar 133, window 169, all / 0;
+  render_test 78. 89 faults put in on purpose, in two rounds: each makes a suite fail.
+
 ## [0.14.1] — 2026-12-31 — the window while it is resized
 
 ### Fixed

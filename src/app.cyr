@@ -3471,9 +3471,11 @@ fn crab_thumb_file_buf(): i64 {
 # source pixel in every 256 and throws the rest away, which turns fine detail into noise that
 # changes as the thumbnail size changes. Averaging costs one pass over pixels already decoded — the
 # expensive part is behind us — and is the difference between a thumbnail and a mistake.
-# ⚠ NO OVERFLOW: a box holds at most `CRAB_IMG_DIM_MAX` squared pixels of at most 255, far inside an i64.
+# ⚠ NO OVERFLOW: a box holds at most `CRAB_IMG_DIM_MAX` squared pixels of at most 255 squared, 2^56 in an i64.
 # ⛔ RGBA IN, BGRA OUT. chitra emits R,G,B,A; a sadish surface is B,G,R,A. Getting this wrong is a
 # blue-and-red-swapped thumbnail that still looks like a picture, which is the kind of bug that ships.
+# ⛔ AND PREMULTIPLIED, with how much is covered as its alpha: nearly every icon is open around its shape, and what a
+# file has as the colour of an open pixel is black, or anything. `crab_thumb_draw` puts the ground there.
 fn crab_thumb_scale(src, sw, sh): i64 {
     var dst = crab_thumb_pixels();
     if (dst == 0) { return 0; }
@@ -3503,15 +3505,17 @@ fn crab_thumb_scale(src, sw, sh): i64 {
             var sx1 = ((dx + 1) * sw) / dw;
             if (sx1 <= sx0) { sx1 = sx0 + 1; }
             if (sx1 > sw) { sx1 = sw; }
-            var ar = 0; var ag = 0; var ab = 0; var n = 0;
+            var ar = 0; var ag = 0; var ab = 0; var aa = 0; var n = 0;
             var yy = sy0;
             while (yy < sy1) {
                 var xx = sx0;
                 while (xx < sx1) {
                     var so = (yy * sw + xx) * 4;
-                    ar = ar + load8(src + so);
-                    ag = ag + load8(src + so + 1);
-                    ab = ab + load8(src + so + 2);
+                    var a = load8(src + so + 3);
+                    ar = ar + load8(src + so) * a;
+                    ag = ag + load8(src + so + 1) * a;
+                    ab = ab + load8(src + so + 2) * a;
+                    aa = aa + a;
                     n = n + 1;
                     xx = xx + 1;
                 }
@@ -3519,13 +3523,10 @@ fn crab_thumb_scale(src, sw, sh): i64 {
             }
             if (n < 1) { n = 1; }
             var doff = ((oy + dy) * CRAB_THUMB_W + (ox + dx)) * 4;
-            store8(dst + doff, ab / n);          # B
-            store8(dst + doff + 1, ag / n);      # G
-            store8(dst + doff + 2, ar / n);      # R
-            # ⛔ OPAQUE, ALWAYS. crab's surface is declared `SETU_SURF_PREMULTIPLIED` and the AE-6
-            # contract the suite gates is `a == 255` on every pixel. A thumbnail carrying a source
-            # image's alpha would break that for the whole frame.
-            store8(dst + doff + 3, 255);
+            store8(dst + doff, ab / (255 * n));          # B
+            store8(dst + doff + 1, ag / (255 * n));      # G
+            store8(dst + doff + 2, ar / (255 * n));      # R
+            store8(dst + doff + 3, aa / n);
             dx = dx + 1;
         }
         dy = dy + 1;

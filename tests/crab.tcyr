@@ -3182,14 +3182,17 @@ fn t_preview(): i64 {
     assert_eq(crab_two_panes_fit(640 - crab_pv_w()), 0, "...and with the preview open it shows one");
     assert_eq(crab_two_panes_fit(753 - crab_pv_w()), 1, "at 753 px there is room for two panes AND the preview");
 
-    # ⛔ THE IMAGE SET IS chitra's FOUR FORMATS, and naming a fifth here would promise a preview the
-    # stack cannot produce. `chitra_image_decode` sniffs PNG, JPEG, BMP and GIF and REJECTS anything
-    # else with no fall-through to a default decoder.
+    # ⛔ THE IMAGE SET IS WHAT chitra DECODES, and naming another ending here would promise a preview the
+    # stack cannot produce. `chitra_image_decode` sniffs PNG, JPEG, BMP, GIF, and ICO with CUR, and REJECTS
+    # anything else with no fall-through to a default decoder.
     assert_eq(crab_is_image("shot.png"), 1, "png");
     assert_eq(crab_is_image("shot.jpg"), 1, "jpg");
     assert_eq(crab_is_image("shot.jpeg"), 1, "jpeg — the four-letter spelling too");
     assert_eq(crab_is_image("shot.gif"), 1, "gif");
     assert_eq(crab_is_image("shot.bmp"), 1, "bmp");
+    assert_eq(crab_is_image("favicon.ico"), 1, "ico");
+    assert_eq(crab_is_image("arrow.CUR"), 1, "cur");
+    assert_eq(crab_is_image("logo.svg"), 0, "an svg is a picture that chitra does not read");
     # ⚠ CASE-INSENSITIVE, because `.JPG` straight off a camera is the common case, not the odd one.
     assert_eq(crab_is_image("DSC_0001.JPG"), 1, "an upper-case extension is the camera's default");
     assert_eq(crab_is_image("Shot.PnG"), 1, "...and mixed case");
@@ -4320,10 +4323,9 @@ fn t_thumbnails(): i64 {
     var pr = (32 * CRAB_THUMB_W + 56) * 4;
     assert(load8(tp + pr) > 200, "the right half is BLUE — B lands in byte 0");
     assert(load8(tp + pr + 2) < 55, "...and its RED byte is low");
-    # ⛔ ALPHA IS FORCED OPAQUE. crab declares SETU_SURF_PREMULTIPLIED and the suite gates `a == 255`
-    # across every pixel of the frame; a thumbnail carrying a source alpha would break that contract
-    # for the whole window.
-    assert_eq(load8(tp + pl + 3), 255, "every thumbnail pixel is opaque");
+    # ⚠ Its alpha is how much is covered, and `tests/icons.tcyr` has the picture that is open in places. That the
+    # frame stays opaque under one, which SETU_SURF_PREMULTIPLIED asks for, is asserted there too.
+    assert_eq(load8(tp + pl + 3), 255, "a pixel of an opaque picture is covered whole");
     assert_eq(load8(tp + pr + 3), 255, "...on both halves");
     # ⚠ THE LETTERBOX IS CLEARED, not left holding the previous thumbnail. Row 0 is outside a 64x32
     # image centred in a 64x64 box.
@@ -4797,23 +4799,13 @@ fn t_gridview(): i64 {
     # claimed that key until 0.16.25, so the bar crab shipped in 0.8.0 was reachable by nobody. A
     # surface with one invisible door is a surface most operators never learn exists.
     #
-    # ⛔⛆ IT IS NOT A CRAB GLYPH, AND THE ROADMAP SAID IT WOULD BE. That line — *"0.9.0 shipped, so
-    # the face it needed is here"* — was written one release ago and is wrong three times over:
-    # U+1F980 is 128,896 and `rekha_char_to_glyph` returns 0 above 65,535 in its own code ("format 4
-    # is BMP-only"); the shipped face carries no format-12 subtable; and dhancha walks ONE BYTE per
-    # glyph in both branches. **No font fixes any of the three.** ⇒ The icon path, which is what the
-    # gate line always said — *"needs an icon path OR proportional text"*, and only one of those was
-    # ever going to work.
+    # What is drawn on it is `tests/icons.tcyr`'s.
     assert_eq(crab_door_fit(CRAB_DOOR_W + crab_col_name_min()), 1, "the door fits when the text still has its floor");
     assert_eq(crab_door_fit(CRAB_DOOR_W + crab_col_name_min() - 1), 0, "...and not one px below it");
     assert_eq(crab_door_fit(0), 0, "a zero-width window has no door");
-    # ⚠ THE MARK IS 18 px TALL IN A 22 px ROW, and the arithmetic is asserted rather than eyeballed:
-    # three strokes, two gaps, two pads. A mark taller than its row is clipped by the row.
-    assert_eq((3 * CRAB_DOOR_BAR_H) + (2 * CRAB_DOOR_GAP) + (2 * CRAB_DOOR_PAD), 18,
-      "the mark is 18 px of strokes, gaps and padding");
-    assert(((3 * CRAB_DOOR_BAR_H) + (2 * CRAB_DOOR_GAP) + (2 * CRAB_DOOR_PAD)) <= CRAB_STATUS_H,
-      "⛔ ...which fits inside the status line's own height");
-    assert_eq(CRAB_DOOR_W, CRAB_STATUS_H, "the door is square in the row it lives in");
+    assert(CRAB_PIC_SMALL <= CRAB_STATUS_H, "⛔ the crab fits inside the status line's own height");
+    assert_eq(CRAB_DOOR_PAD + CRAB_PIC_SMALL + CRAB_DOOR_GAP + 2 * CRAB_DOOR_ARROW - 1 + 5, CRAB_DOOR_W,
+      "the crab, the arrow and 5 px after it are the door");
 
     var dsurf = dh_surface_new(760, 300);
     crab_rs_reset(rs);
@@ -4822,18 +4814,7 @@ fn t_gridview(): i64 {
     assert(crab_render(dsurf, 0, rs) != 0, "a frame with the door renders");
     var door = crab_door_widget();
     assert(door != 0, "the door was built");
-    assert_eq(dh_widget_kind(door), BOX, "...as a BOX — it uses no font at all");
-    # ⛔ THREE STROKES, AND THEY ARE BOXES TOO. A glyph would have been a LABEL, and a LABEL is where
-    # the byte-vs-codepoint divergence 0.9.0 exposed would have bitten: the same byte draws CP437
-    # through kashi and Latin-1 through rekha, so a mark made of characters would render one way on
-    # the host build and another on the target.
-    var dstroke = dh_widget_first_child(door);
-    assert(dstroke != 0, "the mark has strokes");
-    assert_eq(dh_widget_kind(dstroke), BOX, "...and a stroke is a filled BOX, not a glyph");
-    var dstrokes = 0;
-    var dkid = dh_widget_first_child(door);
-    while (dkid != 0) { dstrokes = dstrokes + 1; dkid = dh_widget_next_sibling(dkid); }
-    assert_eq(dstrokes, 3, "three strokes");
+    assert_eq(dh_widget_kind(door), CANVAS, "...as a CANVAS — it uses no font at all");
     assert_eq(dh_widget_w(door), CRAB_DOOR_W, "the door is laid out at its declared width");
 
     # ---- it is hit-testable, from the laid-out widget ---------------------------------------------
@@ -5836,7 +5817,8 @@ fn t_gallery(): i64 {
     # slot whose pixels were never written, and that the band keeps its height either way. Both are
     # asserted directly now, which is stronger than the kind check they replace.
     # ⭐ 0.14.0: what has no picture in it has the one of its kind, which is made of the name alone.
-    assert_eq(dh_widget_userdata(dh_widget_first_child(cell1)), 84 | (88 << 8), "the .txt cell has a page with TX on it");
+    assert_eq(load64(dh_widget_userdata(dh_widget_first_child(cell1)) + CRAB_PC_NAME), gbuf + CRAB_REC_SZ,
+      "the .txt cell has its icon");
     assert_eq(dh_widget_h(dh_widget_first_child(cell1)), CRAB_THUMB_H,
       "...and still reserves the band, so the grid does not reflow when a neighbour's picture lands");
     # ⛔ AND NO REFUSAL. It was never a candidate for a thumbnail, so "no decode" would be one crab never made.

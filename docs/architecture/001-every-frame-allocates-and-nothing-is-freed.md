@@ -124,6 +124,9 @@ byte, which is the part the conclusion rested on.
   process. ⇒ **crab's render/input loop allocates nothing in steady state**, and the repaint rule is
   lifted outright rather than moved.
   A polled **event** costs nothing either since dhancha 0.12.0: it is one buffer, valid until the next poll.
+- ⚠ **The first frame draws the icons**, and may take memory for it: 25 KB of masks that stay, and what rekhachitra and sadish keep for
+  the next drawing, 0.9 MB at most. `crab_render` asks for them once (`crab_ic_made`), whether they could be made or not, and every later frame
+  only reads the masks.
 - ⚠ **Anything added to the render path must allocate through `dh_falloc`, not `alloc`.** A single
   plain `alloc()` in `crab_render` reintroduces a per-frame leak, and the suite will say so:
   `tests/crab.tcyr` asserts twenty rendered frames move the global heap by exactly 0 bytes.

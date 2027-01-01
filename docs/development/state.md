@@ -24,8 +24,16 @@
 
 ## Version
 
-**`VERSION` reads `0.14.1`** and the CHANGELOG header agrees, 2026-12-31. The commit, the tag and the push are the
+**`VERSION` reads `0.15.0`** and the CHANGELOG header agrees, 2027-01-01. The commit, the tag and the push are the
 operator's: re-run `git describe --tags` and `git log --oneline -3` before restating this.
+
+**0.15.0 contents — the icons.** `src/pictures.cyr` says which icon an entry has, by its kind and its name, and draws it: in a list, in the gallery,
+in the sidebar, on the door and beside Bueller's words. They are rekhachitra's, compiled in. `crab_icons_make` draws the fifteen of them once, in the
+first frame, as coverage; any frame lays a mask on in an ink of the theme, and costs the heap 0 B as before. What could not be made leaves the plainer
+picture that stood there. ICO and CUR files have thumbnails (chitra 1.6.0), and where a picture is open its thumbnail shows the ground it is on.
+The door is 36 px wide, and agnos's `_crabaim.py` has to know that. Host **643,912 B**, agnos **919,712 B** under DCE, +239,656 and +247,856, of which
+rekhachitra is 229 KB on each. **273 / 0** (`tests/icons.tcyr`, new)**, 789, 2498, 121, 193, 330, 99, 133 and 169 / 0**, render_test **78**; coverage 491 of
+591, 83 %: ⚠ the eighth new function that no test names turns CI red. Seen on agnos 1.59.2 with aethersafha 0.21.0 and 0.22.0 in QEMU. ⚠ Not on iron.
 
 **0.14.1 contents — setu 0.13.0 and cylander 0.4.1.** Nothing in `src/` moved. On agnos the window keeps its content while it is resized, and crab tells the
 desktop when it is done. Host **404,256 B**, agnos **671,856 B** under DCE, +4,128 on each. The suites and render_test count what they did at 0.14.0.
@@ -155,7 +163,7 @@ profile is the whole drop**: host **377,312 B**, agnos **642,016 B** under DCE (
 0.10.5; the toolchain alone −64). ⭐ **CI's lock guard is `cyrius deps --locked`**: the old
 `deps` + `--verify` went green over the stale 0.10.5 lock (it rewrites first); `--locked` refuses it.
 ⭐ **`path` is a dev override since 6.7.6** — a default build builds the tag (measured; the lines stay
-commented). ⚠ **0.11.0 was the ladder's number for Assisted search**; M8 reads 0.19.0 now.
+commented). ⚠ **0.11.0 was the ladder's number for Assisted search**; M8 reads 0.20.0 now.
 **2543 / 0**, render_test 55, the 640x220 dump `cmp`-identical to 0.10.5's. QEMU on the DCE agnos
 binary: face, preview (PNG through the new inflate), pointer and button PASS; resize PARTIAL, its QEMU
 ceiling.
@@ -197,8 +205,7 @@ all-`.notdef` face could not tell "decoded, then asked" from "asked about a byte
 mutation SURVIVED until it could. Six mutations caught (21 / 7 / 12 / 1 / 2 and the 0.9.0 expiry
 inverted); the render dump is byte-identical to 0.10.2's. ⭐ **`CYRIUS_DCE=1` on `release.yml` AND
 `ci.yml`'s two target builds** (operator ruling): host **608,040 B**, agnos **878,376 B**; every gate
-re-run against the DCE binaries. Three stale "the draw walks one byte per glyph" comments cut (the
-🦀 glyph is closed at TWO levels now, not three).
+re-run against the DCE binaries. Three stale "the draw walks one byte per glyph" comments cut.
 
 **0.10.2 contents — toolchain 6.6.6, and the draw-path deps taken to their tags.** A pin-only
 release; no byte of `src/` moved. cyrius **6.6.4 → 6.6.6**; sadish 0.5.5 → **0.11.2**, rekha
@@ -265,9 +272,7 @@ as its own change) — ⚠ and the note was loose: NOT byte-identical, both bina
 182,246 differ from the fold-order shift; what is clean is no undefined symbols, deps, deny and the
 suite. Four stale comments cut: the A/B strip's "no caller, not hit-tested" (false since 0.8.5),
 `CRAB_COL_CHARW`'s "the day crab stops passing font = 0" (that day was 0.9.0), and the 🦀 button's
-gate — which said M5 proportional text and **0.9.0 shipped it without unblocking the button**; the
-real gate is an ICON PATH, because `dh_draw_text_ink` walks one byte per glyph in BOTH branches,
-`rekha_char_to_glyph` is BMP-only and Liberation Sans has no crab.
+gate, which was an icon and never a font.
 **2490 / 0**, three mutations. ⚠⚠ **TWO SURVIVED and are recorded at the assertions**: bypassing the
 size pre-filter, and bypassing the `CRAB_KIND_FILE` guard — both change what crab OPENS, not what it
 MARKS, so no mark-based assertion can see them. A directory opens and then fails to READ, so its hash
@@ -452,12 +457,7 @@ the only way in — and for seven releases it was **no way at all** (aethersafha
 0.16.25). ⛔ **Zero rows**: the status line became a `BOX_H` of [door][text], the shape `crab_pane`
 already uses for the A/B strip. ⛔⛆ **The toggle is the Z-ORDER, not a state bit** — the door sits
 BELOW the bar branch, so a press with the bar shown never reaches its arm and `DISMISS` closes it.
-⛔⛆ **IT IS NOT A CRAB GLYPH, AND THE ROADMAP SAID 0.9.0 WOULD MAKE IT ONE — that claim was wrong
-three times over**: `rekha_char_to_glyph` returns 0 above U+FFFF ("format 4 is BMP-only"), the
-shipped face has no format-12 cmap, and `dh_draw_text_ink` walks ONE BYTE per glyph in both branches.
-U+1F980 is 128,896. ⭐ **CANVAS is the open road** to a real crab — crab already draws thumbnails
-through `dh_canvas_new`; an icon is a glyph with no font.
-⚠ Using no font also sidesteps a 0.9.0 consequence: **byte 0xF0 is `≡` through kashi and `ð` through
+Its mark was three bars until the icons came. ⚠ **Byte 0xF0 is `≡` through kashi and `ð` through
 rekha**, so crab's drawable alphabet is printable ASCII.
 ⛔⛆ **AND A SERIAL LINE MUST BE ONE WRITE** — measured, not reasoned: the console is shared
 unserialised by three processes and spliced both new oracles (`crab: font /fonts/default.ttf 0`;
@@ -699,8 +699,7 @@ and nothing enforces it.**
 ⭐ **M6 ships everything buildable**: the PLACES sidebar (`b`), sidebar **VOLUMES** with capacity
 bars, the menu bar (`F10`), the A/B view switcher, 🦀 Bueller's status-bar line, and pane-header
 focus — the last M1–M4 residue.
-⛔ **Two M6 items remain and both are GATED, not deferred**: the 🦀 chrome button (CP437 has no crab
-glyph; needs an icon path or proportional text) and the held-key repeat number (agnos-runtime, no
+⛔ **One M6 item remains and it is GATED, not deferred**: the held-key repeat number (agnos-runtime, no
 host test can see it). ⚠ *A milestone closing with gated items is the normal shape here.*
 ⭐ **VOLUMES is no longer one of them.** The blocker crab filed on 2026-09-02 was answered: agnos
 minted `mountlist`#104 rather than widening `mount`#11, crediting crab's filing by name, and 0.8.1
@@ -924,6 +923,7 @@ dimension parser and the memoised read behind it — plus the tests, which are t
   (`crab_cstr_len`, `crab_streq_n`, `crab_strcpy_n`, `crab_join_n`).
   ⛔ Extracted at 0.5.0 for the reason `app.cyr` was extracted at 0.6.0: a memory-safety fix that
   cannot be asserted on is a fix held on trust.
+- `src/pictures.cyr` — the icons: the endings, which icon an entry has, the masks and the drawing. ⛔ Below `ui.cyr`, so it calls nothing of `app.cyr`.
 - `src/ui.cyr` — dual-pane file browser: a pane is a **`dh_list`** (0.4.10), plus size/mtime
   formatting, row build, status line.
   ⛔ **`crab_render` OWNS THE PER-FRAME ARENA** (0.6.0) — creates it on first use, installs it, and
@@ -973,6 +973,17 @@ that were written with their tests.
 the render call sites the deferred-stat drain added.
 
 ## Proven
+
+### ⭐⭐ As of 2027-01-01 — the icons (919,712 B under DCE) under QEMU, agnos 1.59.2, aethersafha 0.21.0
+
+- ⭐ agnos's own harnesses, **PASS**: door, button, columns, pointer, preview, face, resize, symlink, drop. The door is pressed in the middle of its
+  36 px, and opens the menu and closes it.
+- ⭐ Seen on the screen: `/bin` as programs, links and one script, the tree with its folders, the disks of `/` and the volumes, the crab on the door and its
+  arrow turned with the menu open, in the list and in the gallery, and Bueller with his after a minute of nothing. There home is `/` itself, so the tree has
+  a home and a disk for one folder. In the gallery the thumbnails of two ICO files and a cursor, on the window's ground in a light and a dark theme.
+- **The first frame takes about 45 ms longer there**, 213 ms from 168 with the bitmap face and 590 from 551 with Liberation Sans, and later ones no longer
+  than before. ⚠ QEMU runs the processor in software: on a desktop processor it is 4.5 ms.
+- ⚠ Not run: go, h1, longname, listing-cap, shift.
 
 ### ⭐⭐ As of 2026-12-29 — the window on cylander 0.2.1 (601,104 B under DCE) under QEMU, agnos 1.59.0, aethersafha 0.18.7
 
@@ -1273,10 +1284,10 @@ per release stops being readable exactly when a cold start needs it most.
 
 Declared in `cyrius.cyml`. ⭐ **Re-derived 2026-12-26 for 0.12.0**; cylander and takhti came, and dhancha and setu moved,
 on 2026-12-29. Each is that repo's cut for cyrius 6.7.24, the pin.
-Each is **commit-pinned in `cyrius.lock` — eleven**: the ten declared,
+Each is **commit-pinned in `cyrius.lock` — twelve**: the eleven declared (rekhachitra came with the icons),
 plus sankoch 2.10.2, which chitra brings as its own `[deps.sankoch]`
 (`dist/sankoch-zlib.cyr`). ⛔ crab must not declare a `sankoch` stdlib leaf: its own would win and link
-the full codec set back. ⚠ rekha 1.3.1 still names sadish 0.12.1; dhancha 0.16.0 names 0.12.2, crab's own tag
+the full codec set back. ⚠ rekha 1.3.1 still names sadish 0.12.1; dhancha 0.17.0 names 0.12.2, crab's own tag
 wins, and `cyrius deps` says so in a note.
 ⭐ **GIT FIRST SINCE cyrius 6.7.6 — `path` IS A DEV OVERRIDE, NOT A WINNER.** A default build builds the
 tag and checks its pin; a `path` is read only under `CYRIUS_LOCAL=1` / `--local`. Measured on crab's
@@ -1314,11 +1325,12 @@ tag, clean; re-derive it rather than assuming it, since `path` is what makes it 
 | rupa    | 0.2.3  | dormant  | shared theme tokens + **`on-accent`** and contrast   |
 | rekha   | 1.3.1  | dormant  | **the face** — `crab_face` opens `/fonts/default.ttf` through it; advances size every column. ⭐ the 1.x freeze of 0.9.0's surface (1.0.0); ⚠ 1.1.2 is a full audit (three out-of-bounds reads; faces it now refuses) |
 | kashi   | 1.5.0  | dormant  | CP437 8×16 glyph data for `dh_draw_text` (font=0), the fallback face. ⛔ **>= 1.1.0, hard** (`kashi_cp437_from_unicode`); 1.1.1's byte-sized buffers are −88,576 B |
-| dhancha | 0.16.0 | dormant  | widgets, ⛔ 0.16.0's TREE (the sidebar), `dh_list_new_h` (menu bar), `dh_theme_*`, the frame arena; one glyph per CHARACTER; ⭐ 0.10.5's CP437 map is kashi's; ⛔ 0.12.0: a polled event lasts until the next poll, and text draws at `DH_TEXT_EM` |
-| chitra  | 1.4.2  | dormant  | **thumbnails** — PNG/JPEG/GIF/BMP decode. ⛔ **>= 1.4.0, hard**: `chitra_image_decode_budget_via` decodes in the memory crab hands it, which is what lets crab give it back. ⭐ 1.1.0+ brings sankoch's `zlib` profile, not all of sankoch |
-| setu    | 0.11.0 | dormant  | the wire to aethersafha, spoken by cylander — channel-band on agnos, reads `AGNOS_CHAN`. crab calls nothing of it |
+| dhancha | 0.17.0 | dormant  | widgets, ⛔ 0.17.0's `dh_tree_set_picture` and `dh_draw_mask` (the icons), the TREE (the sidebar), `dh_list_new_h` (menu bar), `dh_theme_*`, the frame arena; one glyph per CHARACTER; ⭐ 0.10.5's CP437 map is kashi's; ⛔ 0.12.0: a polled event lasts until the next poll, and text draws at `DH_TEXT_EM` |
+| rekhachitra | 0.1.1 | dormant | **the icons** — reads SVG, and has AGNOS's icons as text. ⛔ after sadish, **>= 0.1.1, hard** (`agnos_icon`). ⚠ 229 KB of the binary. It brings the stdlib's `math` |
+| chitra  | 1.6.0  | dormant  | **thumbnails** — PNG/JPEG/GIF/BMP/ICO/CUR decode. ⛔ **>= 1.4.0, hard**: `chitra_image_decode_budget_via` decodes in the memory crab hands it, which is what lets crab give it back. ⭐ 1.1.0+ brings sankoch's `zlib` profile, not all of sankoch |
+| setu    | 0.13.0 | dormant  | the wire to aethersafha, spoken by cylander — channel-band on agnos, reads `AGNOS_CHAN`. crab calls nothing of it |
 | takhti  | 0.1.0  | —        | aethersafha's clipboard, which cylander calls. crab does not copy or paste text |
-| cylander | 0.3.0 | dormant  | **the window** — connection, buffers, events, Shift. ⛔ after setu and takhti in the manifest; **>= 0.3.0, hard** (`CYL_THEME`, `CYL_PREMULTIPLIED`) |
+| cylander | 0.4.1 | dormant  | **the window** — connection, buffers, events, Shift. ⛔ after setu and takhti in the manifest; **>= 0.3.0, hard** (`CYL_THEME`, `CYL_PREMULTIPLIED`) |
 | daimon  | 2.6.0  | dormant  | **declared, NOT linked** — `modules = []`; reached over its HTTP API, loopback-only on agnos too since 2.4.4 (agnos >= 1.57.7). ✅ builds for agnos. ⭐ `/v1/files` since 2.5.4: index, tags, ratings, smart folders, duplicates; ranked search by words since 2.5.5 and by meaning since 2.5.6, given a word-vector table — opt-in (`--index-root`), no caller auth until 2.7.x. ⭐ tag verified by `cyrius deps` |
 
 ⚠ **This table sat at the 0.8-era tags (sadish `0.5.4`, rekha `0.3.7`, dhancha `0.9.29`, seven rows)
@@ -1380,6 +1392,10 @@ bundles are 472 KB and 552 KB of source at 0.12.0 / 1.1.0 (86 KB and 41 KB at 0.
 
 ## Tests
 
+- `tests/icons.tcyr` (2027-01-01) — **273 assertions**: which icon an entry has, by its ending, its name and its folder; no word in two lists; each mask
+  against the drawn frame, pixel by pixel and in its ink, in the list, the gallery and the sidebar; the door and Bueller; each picture held to its clip,
+  and a scrolled list that changes nothing beyond its box; what stands there when the memory ends at any point of the making; the thumbnail of an icon
+  file, its size, and the ground where it is open. 89 faults put in on purpose, in two rounds, each caught.
 - `tests/accent.tcyr` (2026-12-29) — **708 assertions**: all of the accent is inside what has the keys, in four themes, four views
   and eight states, and none is there without the keyboard; the marks, the A/B strip, the rename field.
 - `tests/window.tcyr` (2026-12-29) — **162 assertions**: crab's window over a real setu connection, with the suite as the
@@ -1484,8 +1500,8 @@ bundles are 472 KB and 552 KB of source at 0.12.0 / 1.1.0 (86 KB and 41 KB at 0.
 
 | target       | status                                                    |
 |--------------|-----------------------------------------------------------|
-| x86_64 linux | ✅ builds, **350,216 B under `CYRIUS_DCE=1`** *(cylander, with its Wayland half; 296,248 at 0.12.0, cyrius 6.7.24, whose DCE took 0.11.4's 390,456 to 275,664 on its own; plain 1,131,832 at 0.11.4. 390,400 at 0.11.3; plain 1,127,680. 390,368 at 0.11.2; plain 1,127,648. 385,664 at 0.11.1, cyrius 6.7.18 — CI and the release build with DCE since 0.10.3; plain 1,118,848. 377,312 at 0.11.0: the toolchain alone −4,080, rekha 1.1.2's audit +12,432, every other dep move 0 in size — sadish, rupa, dhancha and daimon byte-identical)*. ⚠ Compare with `cmp`, never `ls -l` — 0.10.3's DCE binary was the same size as 0.10.2's DCE probe with 94,327 bytes differing |
-| `--agnos`    | ✅ builds, **601,104 B under `CYRIUS_DCE=1`** *(cylander; 568,040 at 0.12.0; 663,408 at 0.11.4, plain 1,187,696. 663,336 at 0.11.3; plain 1,183,528. 659,208 at 0.11.2; plain 1,183,496. 654,600 at 0.11.1; plain 1,178,888. 642,016 at 0.11.0: toolchain −3,944, rekha 1.1.2 +16,528, the other deps 0 in size)* — ⭐ **and it draws in Liberation Sans and decodes PNG previews on a real kernel with the 6.7.18 stack** (QEMU, agnos 1.57.17 + aethersafha 0.17.7: face, preview, pointer and button PASS; resize PARTIAL at its QEMU ceiling) — the real target, **CI builds it**, DCE'd, the artifact the release publishes. No `large static data` advisory since 0.10.5 |
+| x86_64 linux | ✅ builds, **643,912 B under `CYRIUS_DCE=1`** *(the icons; 404,256 at 0.14.1, 387,696 at 0.13.0; 350,216 with cylander and its Wayland half; 296,248 at 0.12.0, cyrius 6.7.24, whose DCE took 0.11.4's 390,456 to 275,664 on its own; plain 1,131,832 at 0.11.4. 390,400 at 0.11.3; plain 1,127,680. 390,368 at 0.11.2; plain 1,127,648. 385,664 at 0.11.1, cyrius 6.7.18 — CI and the release build with DCE since 0.10.3; plain 1,118,848. 377,312 at 0.11.0: the toolchain alone −4,080, rekha 1.1.2's audit +12,432, every other dep move 0 in size — sadish, rupa, dhancha and daimon byte-identical)*. ⚠ Compare with `cmp`, never `ls -l` — 0.10.3's DCE binary was the same size as 0.10.2's DCE probe with 94,327 bytes differing |
+| `--agnos`    | ✅ builds, **919,712 B under `CYRIUS_DCE=1`** *(the icons; 671,856 at 0.14.1, 659,392 at 0.13.0; 601,104 with cylander; 568,040 at 0.12.0; 663,408 at 0.11.4, plain 1,187,696. 663,336 at 0.11.3; plain 1,183,528. 659,208 at 0.11.2; plain 1,183,496. 654,600 at 0.11.1; plain 1,178,888. 642,016 at 0.11.0: toolchain −3,944, rekha 1.1.2 +16,528, the other deps 0 in size)* — ⭐ **and it draws in Liberation Sans and decodes PNG previews on a real kernel with the 6.7.18 stack** (QEMU, agnos 1.57.17 + aethersafha 0.17.7: face, preview, pointer and button PASS; resize PARTIAL at its QEMU ceiling) — the real target, **CI builds it**, DCE'd, the artifact the release publishes. No `large static data` advisory since 0.10.5 |
 | `--win`      | ⛔ does not build: `lib/setu.cyr` names `O_CLOEXEC`, `O_NONBLOCK` and Unix error names Windows does not have |
 
 ⚠ **`--win` is parked, not broken by crab**, and Windows is not a declared target. Its shared-memory transport is Unix's.
@@ -1644,9 +1660,9 @@ _None — top-level application._
 
 ## Next
 
-⭐ **As of 2026-12-31 the order is [the roadmap's ladder](roadmap.md#the-ladder-to-10)**, which holds open work only: icons, 0.15.0 one pane at a time, 0.16.0 looking at
-files, 0.17.0 working on files, 0.18.0 the index (M7), 0.19.0 asking (M8).
-0. ✅ **`0.14.0 · The window as it is drawn`**, this one. ✅ `0.13.0 · The tree and the toolbar` before it. ✅ `0.12.2 · The desktop's colours` before it. ✅ `0.12.1 · One window library` before it. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
+⭐ **As of 2027-01-01 the order is [the roadmap's ladder](roadmap.md#the-ladder-to-10)**, which holds open work only: 0.16.0 one pane at a time, 0.17.0 looking at
+files, 0.18.0 working on files, 0.19.0 the index (M7), 0.20.0 asking (M8).
+0. ✅ **`0.15.0 · The icons`**, this one. ✅ `0.14.0 · The window as it is drawn` before it. ✅ `0.13.0 · The tree and the toolbar` before it. ✅ `0.12.2 · The desktop's colours` before it. ✅ `0.12.1 · One window library` before it. ✅ `0.12.0 · Whole names in folders` before it: agnos 1.57.18 lets a
    directory be repositioned. ✅ `0.11.4 · Whole
    names` before it.
    ✅ `0.11.3 · dhancha 0.12.0` before it.
@@ -1655,8 +1671,8 @@ files, 0.17.0 working on files, 0.18.0 the index (M7), 0.19.0 asking (M8).
    cheaper decode, CI failing a lock that keeps a superseded pin. ✅ `0.11.0 · The 6.7.9 stack` before it.
 2. **M7's index, tags and smart folders** — ✅ daimon's side exists (2.5.4's `/v1/files`). ⛔ Not yet
    buildable end to end: nothing in agnos starts daimon with `--index-root`, the API has no caller auth
-   until 2.7.x, and crab has no HTTP client. It is 0.18.0 on the ladder.
-3. **`0.19.0 · Asking`** (M8) — daimon answers its shape by words, and by meaning (the canvas's *"vector + name
+   until 2.7.x, and crab has no HTTP client. It is 0.19.0 on the ladder.
+3. **`0.20.0 · Asking`** (M8) — daimon answers its shape by words, and by meaning (the canvas's *"vector + name
    match"*) when it is given a word-vector table, which agnos does not ship. Building it by words, labelled
    as such, or waiting for the table is an operator call.
 
@@ -1669,11 +1685,10 @@ keyboard route; 0.8.5 gave every surface its pointer route — right-click, popu
 bar and switcher clicks — on aethersafha 0.16.24's button numbering, and lit the sidebar row the
 active pane is in; 0.8.6 filled `View`; `[Unreleased]` adds the **REFRESH key** and **proves the
 pointer routes on QEMU**. What remains from that audit: two absent affordances (no flag surface, no
-overwrite policy) and the *Recorded as facts* list. M6's two GATED items stand (the 🦀 chrome button,
-the held-key repeat number). ⭐ The upstream keys gate that opened and closed on 2026-09-13 (aethersafha 0.16.25) made the menu
+overwrite policy) and the *Recorded as facts* list. M6's GATED item stands (the held-key repeat number). ⭐ The upstream keys gate that opened and closed on 2026-09-13 (aethersafha 0.16.25) made the menu
 bar, `View`, the sidebar keyboard route and every Esc real on the target.
 
-**M4 is complete. Every UNGATED M5 item is in, and M6 is closed but for two gated items.**
+**M4 is complete. Every UNGATED M5 item is in, and M6 is closed but for one gated item.**
 0.8.0 shipped M6's sidebar, menu bar, switcher and Bueller; **0.8.1** closed the VOLUMES gate on
 agnos `mountlist`#104 and hardened the delete prompt after the `/bin` incident.
 ⚠ **0.7.7 was a repair cut** — five shipped defects closed, the pin moved, CI went from one step to

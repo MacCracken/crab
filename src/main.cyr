@@ -2145,14 +2145,8 @@ fn main(): i64 {
                                     } else { crab_clear_notice(); crab_say("crab: preview on\n"); }
                                 } else { crab_clear_notice(); crab_say("crab: preview off\n"); }
                             }
-                            # ⭐⭐ THE MENU BAR (canvas turn 2). ⛔ THE CANVAS ASKS FOR A 🦀 BUTTON
-                            # AND crab CANNOT DRAW ONE — still, with a real face, and still after
-                            # dhancha 0.10.4 taught the draw UTF-8: `rekha_char_to_glyph` is
-                            # BMP-only (U+1F980 is past it) and Liberation Sans has no crab anyway.
-                            # ⇒ `F10` is the door; the button needs an ICON path, not a font. See
-                            # `crab_door`'s ⛔, which names why 0.9.0 did not unblock this.
-                            # ⚠ F10 is the universal menu-bar key, so the affordance is conventional
-                            # even without the chrome the canvas draws.
+                            # ⭐⭐ THE MENU BAR (canvas turn 2). The 🦀 button opens it too (`crab_door`).
+                            # ⚠ F10 is the universal menu-bar key, so it is the conventional one.
                             if (u == 0x43) {                                       # F10 — the menu bar
                                 # ⛔⛆ REFUSE OUT LOUD RATHER THAN CLIP (0.8.3). The bar was the only
                                 # M5/M6 surface with no fit rule: its intrinsic width is fixed and

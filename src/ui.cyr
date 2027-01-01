@@ -274,26 +274,14 @@ enum CrabCol {
     # ⛔ IT COSTS THE NAMES NOTHING. In a list it is one half of `CRAB_PANE_GAP`, of which the panes left all 6 px
     # unused at the window's right edge; in a grid it is one half of the gap between the cells.
     CRAB_STRIP        = 3;
-    # ⭐ THE STATUS LINE'S OWN HEIGHT, NAMED (0.9.1) — it was a literal 22 at its one call site, and
-    # the door below is square in it, so the two had to stop being independent numbers.
+    # ⭐ THE STATUS LINE'S OWN HEIGHT, NAMED (0.9.1) — it was a literal 22 at its one call site.
     CRAB_STATUS_H     = 22;
-    # ⭐⭐ THE 🦀 DOOR (0.9.1) — the mark that reveals the menu row, so `F10` is not the only way in.
-    # ⛔⛆ IT IS NOT A CRAB GLYPH, AND IT CANNOT BE ONE. The roadmap carried this as *"needs an icon
-    # path or proportional text"*, and 0.9.0 shipped proportional text — so a line was added saying
-    # the face unblocked it. **That line was wrong, and it was written here one release ago.**
-    # U+1F980 is 128,896: `rekha_char_to_glyph` returns 0 for any codepoint above 65,535 in its own
-    # code (*"format 4 is BMP-only"*) and the shipped face carries no format-12 subtable — so the
-    # crab is two independent steps away from drawable, and no font fixes either. ⚠ It was THREE
-    # until dhancha 0.10.4: the draw walked one BYTE per glyph, and now decodes UTF-8 (a four-byte
-    # 🦀 reaches the cmap as U+1F980 — and the cmap has nothing for it). ⇒ **The icon path, which is
-    # what the gate always said.**
-    # ⚠ AND IT USES NO FONT AT ALL, which is the point: three filled boxes. A mark made of text
-    # would still have to be a character BOTH faces carry — kashi's page is CP437 through
-    # `dh_text_cp437`, and it has no crab.
-    CRAB_DOOR_W       = 22;     # = CRAB_STATUS_H — square in the row it lives in
-    CRAB_DOOR_BAR_H   = 2;      # one stroke
-    CRAB_DOOR_PAD     = 4;
-    CRAB_DOOR_GAP     = 2;      # 3 strokes + 2 gaps + 2 pads = 18, inside the 22 px row
+    # ⭐ THE 🦀 DOOR — the button that reveals the menu row, so `F10` is not the only way in: the crab, and the arrow
+    # of a menu beside it, in the height of the status line.
+    CRAB_DOOR_W       = 36;     # the crab's 16, the arrow's 7, and what is around them
+    CRAB_DOOR_PAD     = 4;      # before the crab
+    CRAB_DOOR_GAP     = 4;      # between it and the arrow
+    CRAB_DOOR_ARROW   = 4;      # the rows of the arrow: 1, 3, 5 and 7 px wide
     CRAB_PV_ROW_H     = 18;     # a preview line, matching the column header's row height
     CRAB_PV_HDR_H     = 28;     # ...and its header, matching a PANE header so the two tops line up
 }
@@ -745,7 +733,7 @@ fn crab_row(col, spec, ncols, namew, name, is_dir, size, mtime, marked, pic): i6
 
     # NAME — the remainder column. A directory keeps its trailing '/', which is why the marker is
     # appended to the truncated text rather than being a column of its own.
-    # ⚠ Beside its picture a folder needs no `/`; a link keeps its `@`, for its picture is a file's.
+    # ⚠ Beside its picture a folder needs no `/`. A link keeps its `@`, which is how a listing marks one (ADR 0004).
     var shown = is_dir;
     if (pic == 1) {
         crab_pic(row, name, is_dir, CRAB_PIC_W);
@@ -841,8 +829,8 @@ fn crab_grid_cell(g, rec, is_dir, marked): i64 {
 # to 120 ms. So a cell shows a picture when the idle tick has already produced one and shows just its
 # name until then. That is what makes a gallery affordable: the view never triggers work, it only
 # displays work already done.
-# ⚠ A cell whose entry is not an image, or whose decode was refused, is simply a name in a taller
-# cell — deliberately not a placeholder glyph, which would need crab to name a colour.
+# ⚠ An entry that is no image has the icon of its kind there, large (`crab_pic`). One whose decode was refused has a
+# word that says why.
 fn crab_gal_cell(g, dirpath, rec, is_dir, marked): i64 {
     var cell = dh_widget_new(BOX);
     dh_widget_set_layout(cell, BOX_V);
@@ -1446,6 +1434,11 @@ fn crab_sidebar(parent, w, h, ft, vols, voln): i64 {
     dh_widget_set_flex(col, 0);
     dh_widget_set_bg(col, dh_theme_panel());
     dh_widget_add_child(col, crab_sb_heading("PLACES"));
+    # ⭐ PICTURES WHERE TEN CHARACTERS OF A NAME ARE LEFT BESIDE THEM, as in a pane.
+    var pics = w - DH_TREE_STEP - CRAB_PIC_TREE_W >= crab_col_name_min();
+    if (crab_icon(CRAB_IC_FOLDER, CRAB_PIC_SMALL) == 0) { pics = 0; }
+    if (pics == 1) { dh_tree_set_picture(load64(ft + CRAB_FT_TREE), &crab_ft_pic, CRAB_PIC_TREE_W); }
+    else { dh_tree_set_picture(load64(ft + CRAB_FT_TREE), 0, 0); }
     crab_sbtree = dh_tree_new(load64(ft + CRAB_FT_TREE), CRAB_SB_ROW_H);
     dh_widget_set_flex(crab_sbtree, 1);
     dh_widget_set_text_em(crab_sbtree, CRAB_TEXT_EM);
@@ -1473,6 +1466,16 @@ fn crab_sidebar(parent, w, h, ft, vols, voln): i64 {
             # exactly the mirror-image reason until 0.7.7.
             var vrow = dh_widget_new(BOX);
             dh_widget_set_layout(vrow, BOX_V);
+            var vitem = vrow;
+            # Its disk stands below the pictures of the places.
+            if (pics == 1) {
+                vitem = dh_widget_new(BOX);
+                dh_widget_set_layout(vitem, BOX_H);
+                crab_air(vitem, DH_TREE_STEP);
+                crab_icon_add(vitem, CRAB_IC_DISK, CRAB_PIC_TREE_W);
+                dh_widget_set_flex(vrow, 1);
+                dh_widget_add_child(vitem, vrow);
+            }
             var vlab = dh_widget_new(LABEL);
             dh_widget_set_pref(vlab, 0, CRAB_SB_VOL_LAB_H);
             dh_widget_set_flex(vlab, 0);
@@ -1485,7 +1488,7 @@ fn crab_sidebar(parent, w, h, ft, vols, voln): i64 {
             dh_progress_set(vbar, crab_vol_pct(load64(vrec + CRAB_VOL_BLOCKS),
                 load64(vrec + CRAB_VOL_BFREE)), 1000);
             dh_widget_add_child(vrow, vbar);
-            dh_list_add(crab_sbvols, vrow);
+            dh_list_add(crab_sbvols, vitem);
             vi = vi + 1;
         }
         dh_widget_add_child(col, crab_sbvols);
@@ -1712,30 +1715,11 @@ fn crab_vol_of(path, len, vols, voln): i64 {
 }
 
 # =================================================================================================
-# M6 — THE MENU BAR (canvas turn 2). Collapsed by default; `F10` is the door.
+# M6 — THE MENU BAR (canvas turn 2). Collapsed by default; the 🦀 button (`crab_door`) and `F10` open it.
 # =================================================================================================
 #
-# ⛔⛔ THE CANVAS ASKS FOR A 🦀 BUTTON AND crab CANNOT DRAW ONE. Turn 2 reads *"Clicking 🦀 toggles
-# the File / Edit / Go menu row… the crab earns its place in the chrome by being the door to it."*
-# The bitmap face is kashi's **CP437 8x16** — 256 cells and no emoji; there is no crab on the page,
-# so a 🦀 in a label draws as `?` (dhancha 0.10.4 decodes it and finds no cell). This is the same
-# limit already recorded at `crab_name_trunc`: *"'~' (126), not '…' — the kashi system font is CP437
-# 8x16 and has no ellipsis glyph."*
-# ⇒ **The door is `F10`, and the crab button is DEFERRED with its reason stated** rather than
-# substituted with an ASCII stand-in that would read as a placeholder nobody removed.
-# ⛔⛆ AND ITS STATED GATE HAS SINCE SHIPPED WITHOUT UNBLOCKING IT — re-checked at 0.10.0. This said
-# "it needs an icon path or proportional text, which is the M5 gate"; **0.9.0 shipped proportional
-# text** and the button is still not drawable, for a reason the old text did not name:
-#   1. `rekha_char_to_glyph` returns 0 for any codepoint > 65535 ("format 4 is BMP-only"), and
-#      U+1F980 🦀 is far past it.
-#   2. Liberation Sans carries no crab glyph regardless.
-#   ⚠ A third — the draw walking one BYTE per glyph, so no UTF-8 road reached a codepoint above
-#   255 — CLOSED with dhancha 0.10.4 (crab 0.10.2/0.10.3): every walk decodes UTF-8 now, and a
-#   four-byte 🦀 reaches the cmap as U+1F980. Either of the two above is enough on its own.
-# ⇒ The real gate is an ICON PATH — a drawn shape, not a character — which is a dhancha question,
-# not a font one. Naming the wrong gate is worse than naming none: it made this look like it would
-# fall out of work that has now been done twice.
-# ⚠ The chevron the canvas also names IS drawable — CP437 30/31 — and the bar uses it.
+# Turn 2 reads *"Clicking 🦀 toggles the File / Edit / Go menu row… the crab earns its place in the chrome by being the
+# door to it."*
 #
 # ⭐ COLLAPSED IS THE DEFAULT, AND THAT IS WHAT MAKES IT AFFORDABLE. At 380x220 every
 # row is contended: the status line owns 22 px, a pane header 28, the tray up to 45. A bar that were
@@ -2249,32 +2233,36 @@ fn crab_switcher_fit(panew): i64 {
 # line becomes a `BOX_H` of [door][text], exactly the shape `crab_pane` already uses when the A/B
 # switcher shares a header with the path.
 #
-# ⛔ NO FONT, AND NOT BECAUSE IT WAS SIMPLER. Three filled boxes. A crab glyph is unreachable — see
-# `CRAB_DOOR_W` — and 0.9.0 made any TEXT mark ambiguous besides: the same byte draws a different
-# character through kashi than through rekha, so a mark made of characters would differ between the
-# host build and the target.
-# ⚠ `dh_theme_ink`, never a colour of crab's own — ADR 0001. The strokes read against the panel the
-# status line already paints.
+# ⚠ `dh_theme_ink`, never a colour of crab's own — ADR 0001.
 fn crab_door(parent): i64 {
     if (parent == 0) { return 0; }
-    var col = dh_widget_new(BOX);
-    dh_widget_set_layout(col, BOX_V);
-    dh_widget_set_pref(col, CRAB_DOOR_W, 0);
-    dh_widget_set_flex(col, 0);                   # ⛔ fixed: the TEXT flexes, the mark does not
-    dh_widget_set_bg(col, dh_theme_panel());
-    dh_widget_set_padding(col, CRAB_DOOR_PAD);
-    dh_widget_set_gap(col, CRAB_DOOR_GAP);
-    var i = 0;
-    while (i < 3) {
-        var bar = dh_widget_new(BOX);
-        dh_widget_set_pref(bar, 0, CRAB_DOOR_BAR_H);
-        dh_widget_set_flex(bar, 0);
-        dh_widget_set_bg(bar, dh_theme_ink());
-        dh_widget_add_child(col, bar);
-        i = i + 1;
+    var door = crab_pic_add(parent, &crab_door_draw, 0, CRAB_DOOR_W);
+    dh_widget_set_bg(door, dh_theme_panel());
+    return door;
+}
+
+# The crab, and the arrow. ⭐ THE ARROW POINTS THE WAY THE MENU GOES: up while it is closed, for its row comes out at the
+# top of the window, and down while it is there.
+fn crab_door_draw(wgt, sds, clx, cly, clw, clh): i64 {
+    var ink = dh_theme_ink();
+    var x = dh_widget_x(wgt) + CRAB_DOOR_PAD;
+    var y = dh_widget_y(wgt) + dh_widget_h(wgt) / 2;
+    var mask = crab_icon(CRAB_IC_CRAB, CRAB_PIC_SMALL);
+    if (mask != 0) {
+        dh_draw_mask(sds, mask, CRAB_PIC_SMALL, CRAB_PIC_SMALL, x, y - CRAB_PIC_SMALL / 2, clx, cly, clw, clh, ink);
+    } else {
+        # Without it three bars, the mark of a menu everywhere
+        for (var bar = y - 5; bar < y + 5; bar += 4) {
+            dh_fill_rect_clip(sds, x, bar, CRAB_PIC_SMALL, 2, ink, clx, cly, clw, clh);
+        }
     }
-    dh_widget_add_child(parent, col);
-    return col;
+    x = x + CRAB_PIC_SMALL + CRAB_DOOR_GAP + CRAB_DOOR_ARROW - 1;
+    for (var r = 0; r < CRAB_DOOR_ARROW; r += 1) {
+        var half = r;
+        if (crab_mblst != 0) { half = CRAB_DOOR_ARROW - 1 - r; }
+        dh_fill_rect_clip(sds, x - half, y - CRAB_DOOR_ARROW / 2 + r, 2 * half + 1, 1, ink, clx, cly, clw, clh);
+    }
+    return 0;
 }
 
 # @public — the door widget for the frame just rendered, or 0 if none was drawn.
@@ -3138,6 +3126,7 @@ fn crab_pane_head(col, which, panew, path, count, active, state, solo): i64 {
 fn crab_pane(root, which, panew, path, buf, count, sizes, mtimes, sel, active, state, solo, marks, view): i64 {
     crab_rel_rows = (crab_fpane == which) && (crab_fquery != 0);
     if (path == 0) { path = ""; }              # a pane that was not published: an empty header, not a fault
+    crab_rows_bin = crab_is_bin(path, crab_cstr_len(path, CRAB_PATH_MAX));
     var col = dh_widget_new(BOX);
     dh_widget_set_layout(col, BOX_V);
     dh_widget_set_pref(col, panew + CRAB_STRIP, 0);
@@ -3476,6 +3465,9 @@ fn crab_mascot_text(stage): i64 {
     if (stage == 2) { return "Bueller...?"; }
     return 0;
 }
+
+# @public — is `s` one of his lines? ⚠ By the address, as the event loop knows its own line again.
+fn crab_mascot_says(s): i64 { return (s != 0) && ((s == crab_mascot_text(1)) || (s == crab_mascot_text(2))); }
 
 fn crab_status_str(buf, sel, sizes, mtimes, count): i64 {
     var out = dh_falloc(96);    # ⛔ the status LABEL points at this — same lifetime
@@ -4220,10 +4212,10 @@ fn crab_ext_eq(ext, el, lit): i64 {
 
 # @public — is `name` one of the raster formats this stack can actually decode? 1 = yes.
 #
-# ⛔ THE SET IS DERIVED FROM chitra, NOT INVENTED HERE. chitra 1.0.1 decodes exactly PNG, JPEG, GIF
-# and BMP — `chitra_image_decode` sniffs those four signatures and REJECTS anything else with no
-# fall-through — so this is the set for which crab can ever show dimensions or a thumbnail. Naming a
-# fifth extension here would promise a preview the stack cannot produce.
+# ⛔ THE SET IS DERIVED FROM chitra, NOT INVENTED HERE. chitra 1.6.0 decodes exactly PNG, JPEG, GIF,
+# BMP, and ICO with CUR — `chitra_image_decode` sniffs those signatures and REJECTS anything else with no
+# fall-through — so this is the set for which crab can ever show dimensions or a thumbnail. Naming another
+# extension here would promise a preview the stack cannot produce.
 # ⚠ AN EXTENSION IS A HINT AND crab TREATS IT AS ONE. It decides what is worth *reading a header
 # for*; the header's own signature bytes decide what the file actually is. A `.png` holding JPEG
 # bytes is a JPEG, and `crab_img_dims` says so — this function only avoids opening every file in the
@@ -4249,6 +4241,8 @@ fn crab_is_image(name): i64 {
     if (crab_ext_eq(name + e, el, "jpeg") == 1) { return 1; }
     if (crab_ext_eq(name + e, el, "gif") == 1) { return 1; }
     if (crab_ext_eq(name + e, el, "bmp") == 1) { return 1; }
+    if (crab_ext_eq(name + e, el, "ico") == 1) { return 1; }
+    if (crab_ext_eq(name + e, el, "cur") == 1) { return 1; }
     return 0;
 }
 
@@ -4272,7 +4266,8 @@ fn crab_is_image(name): i64 {
 # ⚠ And crab need not DECLARE the extra leaves: `cyrius deps` re-creates them from chitra's
 # `dist/chitra.deps` sidecar, so the cost arrives whether or not the manifest names them.
 # ⇒ **Dimensions do not need any of it.** PNG, GIF and BMP put width and height at FIXED offsets in
-# the first 26 bytes, and JPEG puts them in an SOF segment a bounded marker walk reaches. So the
+# the first 26 bytes, and JPEG puts them in an SOF segment a bounded marker walk reaches. An icon's
+# are in the header of each of its pictures, and a bounded directory says where those are. So the
 # metadata half of the preview is free, and the PIXEL half — thumbnails — is a separate decision
 # with a price tag attached, which is the operator's to make and not this file's.
 #
@@ -4422,6 +4417,42 @@ fn crab_jpeg_dims(buf, len, out): i64 {
     return 0;
 }
 
+# ICO and CUR: the size of the largest picture, which is the one the thumbnail shows. Each has 16 bytes in a directory,
+# and lies behind it: a PNG, or a BMP without the header of its file.
+# ⚠ A PICTURE SAYS ITSELF HOW LARGE IT IS. The directory has a byte each way, 0 for 256 and nothing above that, and
+# files have it wrong. It is believed only where a picture begins behind the bytes that were read.
+fn crab_ico_dims(buf, len, out): i64 {
+    var n = crab_le16(buf + 4);
+    var best_w = 0;
+    var best_h = 0;
+    for (var i = 0; (i < n) && (6 + (i + 1) * 16 <= len); i += 1) {
+        var e = buf + 6 + i * 16;
+        var w = load8(e);
+        var h = load8(e + 1);
+        if (w == 0) { w = 256; }
+        if (h == 0) { h = 256; }
+        var at = crab_le32(e + 12);
+        if (at < 6 + n * 16) { continue; }                   # in the directory: no picture is there
+        if (at + 24 <= len) {
+            var p = buf + at;
+            var dib = crab_le32(p);
+            if ((load64(p) == 0x0A1A0A0D474E5089) && (crab_le32(p + 12) == 0x52444849)) {        # and IHDR first
+                w = crab_be32(p + 16);
+                h = crab_be32(p + 20);
+            } elif ((dib == 40) || (dib == 52) || (dib == 56) || (dib == 108) || (dib == 124)) {
+                # ⚠ The height is that of the colours and of the mask under them, and negative when the rows go down.
+                w = crab_le32(p + 4);
+                h = crab_le32(p + 8);
+                if (h >= 2147483648) { h = 4294967296 - h; }
+                h = h / 2;
+            } else { continue; }
+        }
+        if ((w > CRAB_IMG_DIM_MAX) || (h > CRAB_IMG_DIM_MAX)) { continue; }
+        if (w * h > best_w * best_h) { best_w = w; best_h = h; }
+    }
+    return crab_dims_ok(out, best_w, best_h);
+}
+
 # @public — read an image's pixel dimensions out of `len` header bytes. See the ⛔ block above.
 fn crab_img_dims(buf, len, out): i64 {
     if (buf == 0) { return 0; }
@@ -4483,6 +4514,9 @@ fn crab_img_dims(buf, len, out): i64 {
             return crab_dims_ok(out, bw, bh);
         }
     }
+    # --- ICO and CUR: a directory of pictures, as an icon and as a cursor.
+    var magic = crab_le32(buf);
+    if ((magic == 0x00010000) || (magic == 0x00020000)) { return crab_ico_dims(buf, len, out); }
     # --- JPEG: SOI, then a bounded walk to the first SOF.
     if (load8(buf) == 255) {
         if (load8(buf + 1) == 216) { return crab_jpeg_dims(buf, len, out); }
@@ -4770,9 +4804,9 @@ fn crab_preview_fit(w, want): i64 {
 # ⛔ THE CLIP IS HONOURED, because `dh_draw_widget` cannot clip pixels it did not write: a canvas
 # that ignores its clip box paints over its neighbours and the toolkit cannot stop it. Every write
 # below is bounded by both the widget's box and the clip rect handed in.
-# ⚠ BGRA, PREMULTIPLIED, OPAQUE. `crab_thumb_scale` already wrote alpha 255 on every pixel; this
-# only moves bytes. The AE-6 contract the suite gates (`a == 255` across the whole surface) would
-# otherwise be broken by one panel.
+# ⚠ BGRA, PREMULTIPLIED, and the alpha is how much of a pixel the picture covers. ⭐ THE REST IS THE GROUND UNDER IT,
+# the panel's or the cursor's, so an icon without a ground of its own follows the theme. ⛔ THE FRAME STAYS OPAQUE: what
+# is written has alpha 255, and the AE-6 contract the suite gates (`a == 255` across the whole surface) holds.
 fn crab_thumb_draw(wgt, sds, clx, cly, clw, clh): i64 {
     if (wgt == 0) { return 0; }
     if (sds == 0) { return 0; }
@@ -4801,9 +4835,12 @@ fn crab_thumb_draw(wgt, sds, clx, cly, clw, clh): i64 {
                                         if (dxx < sw) {
                                             var so = (y * CRAB_THUMB_W + x) * 4;
                                             var doff = (dyy * sw + dxx) * 4;
-                                            store8(px + doff, load8(src + so));
-                                            store8(px + doff + 1, load8(src + so + 1));
-                                            store8(px + doff + 2, load8(src + so + 2));
+                                            var open = 255 - load8(src + so + 3);
+                                            store8(px + doff, load8(src + so) + load8(px + doff) * open / 255);
+                                            store8(px + doff + 1,
+                                              load8(src + so + 1) + load8(px + doff + 1) * open / 255);
+                                            store8(px + doff + 2,
+                                              load8(src + so + 2) + load8(px + doff + 2) * open / 255);
                                             store8(px + doff + 3, 255);
                                         }
                                     }
@@ -5705,6 +5742,8 @@ fn crab_render(surf, font, rs): i64 {
     # still stored on `surf`. Nothing reads it before `dh_surface_set_root` replaces it; do not add
     # anything that does.
     dh_frame_begin();
+    # ⛔ THE FIRST FRAME DRAWS THE ICONS, and no later one allocates for them.
+    if (crab_ic_made == 0) { crab_icons_make(0); }
     var w = dh_surface_width(surf);
     var h = dh_surface_height(surf);
     # ⛔⛔ A `NONE` ROOT WITH TWO FULL-WINDOW CHILDREN, AND THE OLD SHAPE WAS A SHIPPED BUG.
@@ -5949,8 +5988,17 @@ fn crab_render(surf, font, rs): i64 {
     # refusal, that is the only thing the status line may say — showing the selected file's size
     # underneath a pending confirmation is how the wrong key gets pressed.
     dh_widget_add_child(statusrow, status);
-    if (crab_notice != 0) { dh_widget_set_text(status, crab_notice); }
-    else {
+    if (crab_notice != 0) {
+        dh_widget_set_text(status, crab_notice);
+        # 🦀 Bueller is beside his words, and nowhere when he says nothing.
+        var said = crab_text_w(crab_notice) + 8;
+        if ((crab_mascot_says(crab_notice) == 1) && (crab_icon(CRAB_IC_CRAB, CRAB_PIC_SMALL) != 0)
+          && (CRAB_DOOR_W + said + CRAB_PIC_SMALL <= w)) {
+            dh_widget_set_flex(status, 0);
+            dh_widget_set_pref(status, said, 0);
+            crab_icon_add(statusrow, CRAB_IC_CRAB, CRAB_PIC_SMALL);
+        }
+    } else {
         # ⭐ WHAT THE PANE HAS AT THE LEFT, AND THE ROW UNDER THE CURSOR AT THE RIGHT. The canvas has only the first; the row
         # stays, because a column cuts a long name and this is where one reads it. ⚠ Without room for both it is the row,
         # and the count once something is marked: then that is what the next verb is for.

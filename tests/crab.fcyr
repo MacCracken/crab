@@ -78,7 +78,7 @@ fn fz_fail(msg): i64 {
     return 0;
 }
 
-# Seed the buffer with a structurally valid header for one of the four formats, so that mutation
+# Seed the buffer with a structurally valid header for one of the five formats, so that mutation
 # starts from something the parser will actually walk into rather than reject at byte 0.
 # ⛔ A FUZZER WHOSE INPUTS ARE ALL REJECTED AT THE SIGNATURE TESTS NOTHING BUT THE SIGNATURE. Random
 # bytes are a PNG about one time in 2^32; the interesting code is everything past the magic.
@@ -101,6 +101,17 @@ fn fz_seed_header(buf, which): i64 {
     if (which == 2) {                                   # BMP
         store8(buf, 66); store8(buf + 1, 77);
         store8(buf + 14, 40); store8(buf + 18, 4); store8(buf + 22, 2);
+        return 0;
+    }
+    if (which == 3) {                                   # ICO, a directory of three
+        store8(buf + 2, 1); store8(buf + 4, 3);
+        store8(buf + 6, 16); store8(buf + 7, 16); store8(buf + 22, 48); store8(buf + 23, 48);
+        # ...and where they lie: a BMP, a PNG, and one at the end of what there is
+        store8(buf + 18, 54); store8(buf + 34, 78); store8(buf + 50, 240); store8(buf + 51, 1);
+        store8(buf + 54, 40); store8(buf + 58, 16); store8(buf + 62, 32);
+        store64(buf + 78, 0x0A1A0A0D474E5089); store32(buf + 90, 0x52444849);
+        store8(buf + 97, 48); store8(buf + 101, 48);
+        store8(buf + 496, 40); store8(buf + 500, 64); store8(buf + 504, 128);
         return 0;
     }
     # JPEG — SOI, an APP0 segment, then an SOF0 the walk has to reach.
@@ -223,9 +234,9 @@ fn main() {
     # ---- round 1: mutate valid headers ------------------------------------------------------
     var round = 0;
     while (round < FZ_ROUNDS) {
-        fz_seed_header(buf, fz_upto(4));
+        fz_seed_header(buf, fz_upto(5));
         # Between one and eight byte flips, anywhere in the first 64 bytes — the region every one of
-        # the four formats keeps its dimensions in.
+        # the five formats keeps its dimensions in.
         var flips = 1 + fz_upto(8);
         var f = 0;
         while (f < flips) { store8(buf + fz_upto(64), fz_byte()); f = f + 1; }
@@ -407,6 +418,8 @@ fn main() {
         if (ok != 0) { if (ok != 1) { fz_fail("FAIL: crab_name_ok returned neither 0 nor 1"); } }
         var im = crab_is_image(name);
         if (im != 0) { if (im != 1) { fz_fail("FAIL: crab_is_image returned neither 0 nor 1"); } }
+        var ic = crab_icon_for(name, fz_upto(3), fz_upto(2));
+        if ((ic < CRAB_IC_NONE) || (ic > CRAB_IC_LARGE)) { fz_fail("FAIL: no icon of a file"); }
         crab_cstr_len(name, CRAB_NAME_MAX);
         round = fz_round(round);
     }

@@ -114,7 +114,8 @@ modules = ["src/font_data.cyr"]
 
 # dhancha — the widget toolkit: LIST, GRID, PROGRESS, MENU, SHEET, the theme bindings, and the
 # per-frame arena crab's render path depends on.
-# ⛔ FLOOR >= 0.16.0, HARD: the TREE (`dh_tree_new`), which the places in the sidebar are.
+# ⛔ FLOOR >= 0.17.0, HARD: `dh_tree_set_picture`, for the folder before a name in the sidebar, and `dh_draw_mask`, which
+# draws every icon.
 # ⛔ FLOOR >= 0.9.18, HARD: `src/main.cyr` references `POINTER_SCROLL`, which 0.9.17 does not define.
 # The host target builds without it and `--agnos` does not — which is why CI builds both.
 # ⛔ 0.9.15 IS A CONTRACT: `dh_frame_begin` rewinds the arena AND clears dhancha's retained widget
@@ -129,7 +130,7 @@ modules = ["src/font_data.cyr"]
 [deps.dhancha]
 git = "https://github.com/MacCracken/dhancha.git"
 # path = "../dhancha"
-tag = "0.16.0"
+tag = "0.17.0"
 modules = ["dist/dhancha.cyr"]
 
 # setu — the wire to aethersafha, which cylander speaks. On agnos it is the channel band (syscall #97 `chan_op`); it
@@ -156,23 +157,35 @@ git = "https://github.com/MacCracken/cylander.git"
 tag = "0.4.1"
 modules = ["dist/cylander.cyr"]
 
-# chitra (चित्र — image) — CPU raster decode (PNG/JPEG/GIF/BMP) for THUMBNAILS only. The preview's
+# chitra (चित्र — image) — CPU raster decode (PNG/JPEG/GIF/BMP/ICO/CUR) for THUMBNAILS only. The preview's
 # DIMENSIONS line uses no decoder at all: `crab_img_dims` reads header bytes.
 # ⛔ FLOOR >= 1.4.0, HARD: `chitra_image_decode_budget_via` decodes on the allocator it is given, which is
 # what lets crab give a decode's memory back. Before it every decode was permanent, on `alloc`, which has
 # no `free()`. What a decode holds, measured, is the table in `src/app.cyr`; `CRAB_THUMB_MAX_RGBA` bounds it.
+# ⛔ FLOOR >= 1.6.0 for the thumbnails of ICO and CUR, which an older one refuses (`crab_is_image`).
 # ⚠ Adopting it cost +115 % of the binary, ~399 KB of which is the transitive `sankoch` inflate leaf
 # PNG requires. Operator ruling 2026-08-31, taken with the measurements in hand.
-# ⭐ SINCE 1.1.0 SANKOCH ARRIVES AS chitra's OWN `[deps.sankoch]` — tag 2.10.2 at 1.4.2, the `zlib` profile
+# ⭐ SINCE 1.1.0 SANKOCH ARRIVES AS chitra's OWN `[deps.sankoch]` — tag 2.10.2 at 1.6.0, the `zlib` profile
 # (`dist/sankoch-zlib.cyr`: inflate, deflate, CRC-32, Adler-32), resolved transitively; the full stdlib
 # `sankoch.cyr` left `lib/` at 0.11.0. Isolated, that was −144,168 B host / −142,120 B agnos — the whole
 # of 0.11.0's drop. ⛔ Do NOT add `sankoch` to
 # `[deps] stdlib`: closest-wins, so crab's own leaf would beat the profile and link every codec back.
-# ⚠ chitra 1.4.2 ships no sidecar: its one stdlib leaf, `string`, arrives with sankoch's.
+# ⚠ chitra 1.6.0 ships no sidecar: its one stdlib leaf, `string`, arrives with sankoch's.
 [deps.chitra]
 git = "https://github.com/MacCracken/chitra.git"
-tag = "1.4.2"
+tag = "1.6.0"
 modules = ["dist/chitra.cyr"]
+
+# rekhachitra (रेखाचित्र — a line drawing) — the SVG reader, and the icons of AGNOS as text: `crab_icons_make` draws them
+# once, as coverage, and nothing else of crab calls it.
+# ⛔ AFTER sadish, which it draws with. ⛔ FLOOR >= 0.1.1, HARD: `agnos_icon`, in the second of the two bundles.
+# ⚠ It costs 229 KB of the binary on each target under DCE, a third of the host's and a quarter of agnos's: it reads any
+# SVG, and the icons are fifteen small ones. Its one stdlib leaf, `math`, arrives with its sidecar.
+[deps.rekhachitra]
+git = "https://github.com/MacCracken/rekhachitra.git"
+# path = "../rekhachitra"
+tag = "0.1.1"
+modules = ["dist/rekhachitra.cyr", "dist/rekhachitra-icons.cyr"]
 
 # daimon (δαίμων) — the AGNOS agent orchestrator, and the intended back end for crab's M7/M8 arc:
 # the local index, tags, smart folders (M7) and assisted search (M8). Duplicate detection

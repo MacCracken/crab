@@ -1,9 +1,10 @@
-commit	a74dbdf78048ddc53f75337f67fde7157a0b15d5	chitra	https://github.com/MacCracken/chitra.git	1.4.2
+commit	49359b5e3ec3c68be3e2a5638014c3a7674288e4	chitra	https://github.com/MacCracken/chitra.git	1.6.0
 commit	05ed2745f003c945f9e7f702cf66383218d29c44	cylander	https://github.com/MacCracken/cylander.git	0.4.1
 commit	d0899da26ca3d9a2da5b6797e138c82d5f0ed3b5	daimon	https://github.com/MacCracken/daimon.git	2.6.0
-commit	cb110144473e066cf51973976b0fb50345ad5fd6	dhancha	https://github.com/MacCracken/dhancha.git	0.16.0
+commit	7f73a13b8994b90740b660e30857c28f39fa499a	dhancha	https://github.com/MacCracken/dhancha.git	0.17.0
 commit	e175547e2b8ceb80739cb3ac4ad7c7236a669213	kashi	https://github.com/MacCracken/kashi.git	1.5.0
 commit	5d83b7addf6de3a1a3bd75a2f8b0ebe1b00cd94e	rekha	https://github.com/MacCracken/rekha.git	1.3.1
+commit	7c97b4c98efada97cfc59e7b6d3e4f98a5638fb2	rekhachitra	https://github.com/MacCracken/rekhachitra.git	0.1.1
 commit	c3d0a87ef766216f3b7c5eb33abbcfa6a9433e9a	rupa	https://github.com/MacCracken/rupa.git	0.2.3
 commit	df1e858968bc92e31d530f491ae4f77bdd3f1bf2	sadish	https://github.com/MacCracken/sadish.git	0.12.2
 commit	c1ae704964d491628447ac37af65649a827a1726	sankoch	https://github.com/MacCracken/sankoch.git	2.10.2
@@ -23,10 +24,11 @@ ef9668aa1fdbe57f295a33213764a09891404c7d7f4d076493cb6068e6305363  lib/assert.cyr
 41b08d4cf09e3622ce57e9d4b89c884d92c7845edf79b7d58053cc3bfb02013c  lib/atomic.cyr
 61c67b1412ccde920c02ecc3112c0dd27ce1b749201b2e7f6e0a03c23b1b7446  lib/bench.cyr
 b99081e633d572569ee63c6a915fe4aa39b3ac4ff5665c08cc4c9416ed2f6928  lib/boxed.cyr
-715e1039f5327c307ac263b360b94f022d19032bbc28c1c3b4e064d86bb4a304  lib/chitra.cyr
+6db17dd02788a8c246bd8e3bf49886cc1ddb427320bc8b27e9e0054afe7567fa  lib/chitra.cyr
 ca93499db0defde616415b0d954a7b3e61bf90fa354f1388fd18836712c06e76  lib/chrono.cyr
+60f616c687f93b0430f91efdc59c5dc5af56f76de4d0ebddda9bf40690983894  lib/cpuid.cyr
 fc6a755d76b9fee070435f8316424c72e7bfeace466dba27c87494afe804c8a9  lib/cylander.cyr
-5b035768eba2ca6dcd59d594e3f2d0e19059d929ff5a771da361cd92914214ab  lib/dhancha.cyr
+e89376b7a29571ab8204e1d101e6988fe15fc580975f4b10b76041951fb283ab  lib/dhancha.cyr
 143f3e4d393cd040898c91e92178fbb8588400ab89ac97573264cf9018f2b869  lib/fmt.cyr
 6077a8c1cc5cec69d0680703986af142d3d1a5bec9674481288615a2c0616d87  lib/fnptr.cyr
 108d2fd2d6fded4f5f74d42facd532a221b2f115b808141c36ffb66058adc3b5  lib/freelist.cyr
@@ -34,9 +36,12 @@ a5f3b4bb3b70c7c988964682c18bfc9ddde045a7b4e430e3a6cf2223d07949d0  lib/hashmap.cy
 fec918f10da3d3614fd0797a6ad35cd00165247f1344826c7c5ea358fb66d65a  lib/hashseed.cyr
 f7a1e1c439d65f16083216151eeea6fb0a69069ef2c1d622dac9a1723e3bc17b  lib/io.cyr
 33d58a2ba3a948779c54ed5e452d29602285ff90145fd1e3ac2dfadd259a0de2  lib/kashi_font_data.cyr
+78511366f70d883cf9b5549813b7dc5d1e6bb80e0af6c2ba5ff39b0d11e19232  lib/math.cyr
 6dd97a24660dddfea031c2910d2b4db65403506430e2d7866894c3136c798ad3  lib/mmap.cyr
 2c9693a90c338fbe388d053eb6e4d3f66e76a3b20a0ce07feb3573e0810e03d3  lib/poison.cyr
 a378d4435b265f4177c82694e820b88a9b55198afcef980da2b35e4c4bc05d32  lib/rekha.cyr
+d0b1c157d8ecf48a3a0601f196a68b6d92d7daf885e9caa110f9bb57f4b2607a  lib/rekhachitra-icons.cyr
+513999a908dc767b91c12215544223d031eb2c0b5b3e6123a02ab1891ba9fe52  lib/rekhachitra.cyr
 e66e0d3c1886cfc2b56551f8a7530a7a88647e3d0bc787c56974420259d903af  lib/result.cyr
 65a1bd0b10d8296ce156ae5ee484e2740990fa1d2db8d95f0dcb9d6e87cc7b89  lib/rupa.cyr
 ff68070eaca9783a865c5a7b2896ebccfbbe957e3b2fe2ab0535620b8b6aec36  lib/sadish.cyr

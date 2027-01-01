@@ -141,7 +141,7 @@ jobs:
         # green while the other eight rotted. Enumerate, one invocation each.
         run: |
           set -e
-          for f in src/*.cyr tests/crab.tcyr tests/folders.tcyr tests/toolbar.tcyr tests/find.tcyr tests/status.tcyr tests/hardening.tcyr tests/window.tcyr tests/accent.tcyr tests/crab.fcyr tests/crab.bcyr; do
+          for f in src/*.cyr tests/crab.tcyr tests/folders.tcyr tests/toolbar.tcyr tests/find.tcyr tests/status.tcyr tests/icons.tcyr tests/hardening.tcyr tests/window.tcyr tests/accent.tcyr tests/crab.fcyr tests/crab.bcyr; do
             cyrius fmt --check "$f"
           done
 

@@ -1,6 +1,19 @@
-# Handoff — **0.14.1: setu 0.13.0 and cylander 0.4.1, and nothing else. 0.14.0: the window as the canvas draws it. 0.13.0: the tree of folders and the toolbar, as the canvas draws them. 0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
+# Handoff — **0.15.0: the icons. 0.14.1: setu 0.13.0 and cylander 0.4.1, and nothing else. 0.14.0: the window as the canvas draws it. 0.13.0: the tree of folders and the toolbar, as the canvas draws them. 0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-12-31. `VERSION` reads 0.14.1 and the CHANGELOG header agrees.** It moved two libraries and no line of `src/`.
+> ⭐⭐ **2027-01-01. `VERSION` reads 0.15.0 and the CHANGELOG header agrees.**
+>
+> ## 0.15.0 — the icons
+>
+> ⛔ **What changed underneath you:**
+> - **Which icon an entry has is `crab_icon_for` in `src/pictures.cyr`**, by its kind, its name and whether its folder is one of programs. ⛔ No
+>   look into the file, and no syscall: it is asked for each row in view, in each frame.
+> - **The first frame makes the masks** (`crab_icons_make`), and no later one allocates for them. ⚠ `crab_icon` is 0 for one that had no memory,
+>   and each place that draws one says what stands there then.
+> - **A canvas has to cut what it draws itself**: dhancha gives it the clip and cannot hold it to that. `tests/icons.tcyr` draws each of them with a
+>   clip through its middle; a new one belongs there.
+> - **A thumbnail has an alpha.** `crab_thumb_draw` puts the ground under it, and what it writes is opaque.
+> - **The door is `CRAB_DOOR_W` = 36 px wide**, and agnos's `scripts/harness/_crabaim.py` has that number too.
+> - ⛔ **`dhancha` >= 0.17.0, `chitra` >= 1.6.0, `rekhachitra` >= 0.1.1**, the last after sadish.
 >
 > ## 0.14.0 — the window as the canvas draws it
 >
@@ -160,7 +173,7 @@
 > the next change should know.
 >
 > ⚠ **0.11.0 was the ladder's number for Assisted search (M8)** until the operator gave it to the
-> 6.7.9 pin release; M8 reads `0.19.0 · Asking` now. The order did not move.
+> 6.7.9 pin release; M8 reads `0.20.0 · Asking` now. The order did not move.
 >
 > ## ⭐⭐ M7 / M8: DAIMON'S SIDE EXISTS — AND FOUR OTHER GATES STILL STAND
 >
@@ -185,8 +198,8 @@
 > as `unknown`, and a walk runs there.
 > ⇒ The filing: `daimon/docs/development/issues/archive/2026-09-23-crab-needs-a-file-index-tags-and-ranked-search.md`
 > (crab's copy: `docs/development/issues/archived/2026-09-23-daimon-has-no-file-index-tags-or-ranked-search.md`).
-> ⚠ **The release numbers are the operator's**: the index is 0.18.0 on the ladder (its duplicates shipped in
-> 0.10.0), and asking is 0.19.0. Whether M8 ships ranked by words, labelled so,
+> ⚠ **The release numbers are the operator's**: the index is 0.19.0 on the ladder (its duplicates shipped in
+> 0.10.0), and asking is 0.20.0. Whether M8 ships ranked by words, labelled so,
 > or waits for a table is the operator's call too.
 > ⛔ crab still ships no crab-side indexer (it would silo the shared index) and no "unavailable" rows
 > (the VOLUMES rule). It must run without daimon: the index is an enrichment.

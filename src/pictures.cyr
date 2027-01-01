@@ -1,26 +1,257 @@
-# src/pictures.cyr — the small picture before a name: a folder, or a page with two letters of the file's ending, as the canvas
-# has them ("geometric chips with mono extension labels").
+# src/pictures.cyr — the icons: what an entry is, by its kind and its name, and the small picture that says so, in a
+# list, in the gallery, in the sidebar, on the door and beside Bueller's words.
 #
-# ⛔ DRAWN, like the buttons of the bar: no face crab draws in has a folder. ⚠ The two letters are text, and only there where
-# they fit: the bitmap face of a host build has 9 px a letter, and then the page is empty.
-# ⛔ NO SYSCALL AND NO DECODER: the letters are read off the name. A picture of what is in a file is the gallery's.
+# The icons are AGNOS's own, from rekhachitra. ⛔ THEY ARE COMPILED IN: no file can be missing, and the same are there
+# on every system. Each is drawn ONCE for each size, as coverage (`crab_icons_make`, in the first frame), and a frame
+# only lays that mask on, in an ink of the theme (ADR 0001).
+# ⚠ AN ICON THAT COULD NOT BE MADE, for want of memory, LEAVES A PLAINER PICTURE: a folder of two boxes, and a page. A
+# page with two letters of the ending is also what a file has whose ending nobody here knows. The letters are text,
+# and only there where they fit: the bitmap face of a host build has 9 px a letter, and then the page is empty.
+# ⛔ NO SYSCALL AND NO LOOK INTO A FILE: what it is is read off the name. A picture of what is in it is the gallery's.
 
 var CRAB_PIC_W  = 22;        # beside a name in a list: 16 px of picture, and the air between them
+var CRAB_PIC_TREE_W = 20;    # beside one in the sidebar, where each px is a name's
 var CRAB_PIC_SMALL = 16;
 var CRAB_PIC_LARGE = 44;     # in a cell of the gallery
 
-# What to draw, in the widget's userdata: the two letters, a byte each, and whether it is a folder.
-var CRAB_PIC_FOLDER = 65536;
+# The icons. ⚠ Those up to CRAB_IC_LARGE can stand in the gallery and have a large mask too.
+enum CrabIcon {
+    CRAB_IC_NONE    = 0;     # a page with two letters
+    CRAB_IC_FOLDER  = 1;
+    CRAB_IC_FILE    = 2;
+    CRAB_IC_LINK    = 3;
+    CRAB_IC_TEXT    = 4;
+    CRAB_IC_SOURCE  = 5;
+    CRAB_IC_FONT    = 6;
+    CRAB_IC_PICTURE = 7;
+    CRAB_IC_SOUND   = 8;
+    CRAB_IC_VIDEO   = 9;
+    CRAB_IC_ARCHIVE = 10;
+    CRAB_IC_PROGRAM = 11;
+    CRAB_IC_LARGE   = 11;
+    CRAB_IC_OPEN    = 12;
+    CRAB_IC_HOME    = 13;
+    CRAB_IC_DISK    = 14;
+    CRAB_IC_CRAB    = 15;
+    CRAB_IC_N       = 16;
+}
 
-# @public — the two letters for `name`: those its ending begins with, in capitals, the first in the low byte. 0 when it has
-# no ending, or one that is not of letters and digits. A name that begins with its only dot has none.
+# What rekhachitra calls them.
+fn crab_icon_name(ic): i64 {
+    if (ic == CRAB_IC_FOLDER) { return "files/folder"; }
+    if (ic == CRAB_IC_FILE) { return "files/file"; }
+    if (ic == CRAB_IC_LINK) { return "files/link"; }
+    if (ic == CRAB_IC_TEXT) { return "files/text"; }
+    if (ic == CRAB_IC_SOURCE) { return "files/source"; }
+    if (ic == CRAB_IC_FONT) { return "files/font"; }
+    if (ic == CRAB_IC_PICTURE) { return "files/picture"; }
+    if (ic == CRAB_IC_SOUND) { return "files/sound"; }
+    if (ic == CRAB_IC_VIDEO) { return "files/video"; }
+    if (ic == CRAB_IC_ARCHIVE) { return "files/archive"; }
+    if (ic == CRAB_IC_PROGRAM) { return "files/program"; }
+    if (ic == CRAB_IC_OPEN) { return "files/folder-open"; }
+    if (ic == CRAB_IC_HOME) { return "files/home"; }
+    if (ic == CRAB_IC_DISK) { return "files/disk"; }
+    if (ic == CRAB_IC_CRAB) { return "programs/crab"; }
+    return "";
+}
+
+# ---- the masks ------------------------------------------------------------------------------
+
+# The small and the large mask of each icon, 0 for one that is not there; the bytes of all of them; and 1 once they
+# were asked for.
+var crab_ic_small: i64[16];
+var crab_ic_large: i64[16];
+var crab_ic_bytes = 0;
+var crab_ic_made = 0;
+
+# @public — the mask of icon `ic` at `size`, one of the two above: a byte a pixel, `size` by `size`. 0 when there is
+# none.
+fn crab_icon(ic, size): i64 {
+    if ((ic <= CRAB_IC_NONE) || (ic >= CRAB_IC_N)) { return 0; }
+    if (size == CRAB_PIC_LARGE) { return crab_ic_large[ic]; }
+    return crab_ic_small[ic];
+}
+
+# @public — draw them all, with memory for the work from the allocator `a`, 0 for the global heap. -> how many masks
+# there are.
+# ⛔ ONE ATTEMPT. `crab_render` asks once and not in each frame: what had no memory would ask for it sixty times a
+# second.
+# ⚠ The masks stay for the life of the process, 25 KB in one block. What the drawing took goes back to rekhachitra,
+# and sadish keeps what it fills with, which text in a real face needs as well.
+fn crab_icons_make(a): i64 {
+    crab_ic_made = 1;
+    var small = CRAB_PIC_SMALL * CRAB_PIC_SMALL;
+    var large = CRAB_PIC_LARGE * CRAB_PIC_LARGE;
+    if (crab_ic_bytes == 0) { crab_ic_bytes = alloc((CRAB_IC_N - 1) * small + CRAB_IC_LARGE * large); }
+    var at = crab_ic_bytes;
+    var got = 0;
+    for (var ic = 1; ic < CRAB_IC_N; ic += 1) {
+        crab_ic_small[ic] = 0;
+        crab_ic_large[ic] = 0;
+        if (at == 0) { continue; }
+        var svg = agnos_icon(crab_icon_name(ic));
+        var doc = 0;
+        if (svg != 0) { doc = rkc_read(a, svg, strlen(svg), 0); }
+        if (doc == 0) { continue; }
+        if (rkc_coverage(doc, at, CRAB_PIC_SMALL, CRAB_PIC_SMALL, CRAB_PIC_SMALL) == RKC_OK) {
+            crab_ic_small[ic] = at;
+            at = at + small;
+            got = got + 1;
+        }
+        if (ic <= CRAB_IC_LARGE) {
+            if (rkc_coverage(doc, at, CRAB_PIC_LARGE, CRAB_PIC_LARGE, CRAB_PIC_LARGE) == RKC_OK) {
+                crab_ic_large[ic] = at;
+                at = at + large;
+                got = got + 1;
+            }
+        }
+        rkc_free(doc);
+    }
+    return got;
+}
+
+# ---- what a file is -------------------------------------------------------------------------
+
+# The endings of each sort, in small letters and with a space after each one.
+# ⚠ AN ENDING THAT TWO SORTS HAVE is the one that is met more here: `.ts` is TypeScript and no video, `.dts` a device
+# tree and no sound. One that says too little is left out and keeps its letters: `.bin`, `.out`, `.dat`, `.img`,
+# `.lock`.
+fn crab_ends(ic): i64 {
+    if (ic == CRAB_IC_TEXT) {
+        return "txt text md markdown mdown mkd mdx rst adoc asciidoc org tex bib log nfo diz me 1st rtf csv tsv pdf "
+            + "ps epub mobi doc docx odt ott srt vtt ass po pot eml ";
+    }
+    if (ic == CRAB_IC_SOURCE) {
+        return "cyr tcyr bcyr fcyr scyr smcyr cyml c h cc hh cpp hpp cxx hxx c++ h++ inl cu cuh rs go zig d nim v sv "
+            + "svh vhdl java kt kts scala groovy gradle cs fs fsx vb swift m mm hs lhs ml mli elm erl hrl ex exs "
+            + "clj cljs lisp lsp el scm rkt f f90 f95 f03 pas pp adb ads py pyw pyi ipynb rb erb pl pm php lua tcl "
+            + "r jl dart sol js mjs cjs jsx ts cts tsx vue svelte astro css scss sass less html htm xhtml xml xsl "
+            + "xslt xsd dtd json jsonc json5 jsonl ndjson yaml yml toml ini cfg conf config properties env sh bash "
+            + "zsh fish ksh csh ps1 psm1 bat cmd awk sed sql graphql gql proto thrift asm s inc ld mk mak make "
+            + "cmake am ac m4 meson bazel bzl bp ninja gn gni nix tf hcl dockerfile diff patch glsl vert frag comp "
+            + "geom tesc tese hlsl wgsl metal cl wat vim dts dtsi kdl ron ";
+    }
+    if (ic == CRAB_IC_FONT) {
+        return "ttf otf ttc otc woff woff2 eot pfb pfa pfm afm bdf pcf psf psfu fon fnt flf sfd ";
+    }
+    if (ic == CRAB_IC_PICTURE) {
+        return "png jpg jpeg jpe jfif gif bmp dib ico cur ani svg svgz webp avif heic heif jxl jp2 j2k tif tiff tga "
+            + "pcx ppm pgm pbm pnm pam xpm xbm psd xcf kra ora eps dds ktx ktx2 exr hdr qoi icns wmf emf cr2 cr3 "
+            + "nef arw dng orf rw2 raf ";
+    }
+    if (ic == CRAB_IC_SOUND) {
+        return "mp3 flac wav wave ogg oga opus spx m4a m4b aac ac3 alac aif aiff aifc au snd wma ape wv tta mka mid "
+            + "midi kar xm s3m sf2 sfz amr caf ra dsf dff m3u m3u8 pls ";
+    }
+    if (ic == CRAB_IC_VIDEO) {
+        return "mp4 m4v mkv webm avi mov qt mpg mpeg mpe m1v m2v m2ts mts vob ogv ogm flv f4v wmv asf 3gp 3g2 rm "
+            + "rmvb divx mxf y4m ivf h264 264 h265 265 hevc av1 obu vp8 vp9 ";
+    }
+    if (ic == CRAB_IC_ARCHIVE) {
+        return "ark tar gz tgz bz2 tbz tbz2 xz txz lz lzma tlz lz4 zst tzst z zip zipx 7z rar cab arj lha lzh ar "
+            + "cpio shar sit zoo br deb rpm apk pkg xpi crx jar war ear egg whl gem crate nupkg flatpak iso dmg "
+            + "squashfs sfs wim ";
+    }
+    if (ic == CRAB_IC_PROGRAM) { return "exe msi elf efi appimage run app wasm "; }
+    if (ic == CRAB_IC_LINK) { return "lnk url webloc "; }
+    return "";
+}
+
+# The names that have no ending and are known without one, in the same way.
+fn crab_names(ic): i64 {
+    if (ic == CRAB_IC_TEXT) {
+        return "readme license licence copying copyright changelog changes history news authors contributors "
+            + "contributing maintainers codeowners credits thanks notice todo version ";
+    }
+    if (ic == CRAB_IC_SOURCE) {
+        return "makefile gnumakefile dockerfile containerfile justfile rakefile gemfile vagrantfile jenkinsfile "
+            + "procfile pkgbuild kconfig kbuild ";
+    }
+    return "";
+}
+
+# Is `word`, `n` bytes long, one of `words`, whatever its capitals?
+fn crab_word_in(words, word, n): i64 {
+    var i = 0;
+    while (load8(words + i) != 0) {
+        var k = 0;
+        while (k < n) {
+            var ch = load8(word + k);
+            if ((ch >= 65) && (ch <= 90)) { ch = ch + 32; }
+            if ((ch == 32) || (ch != load8(words + i + k))) { break; }
+            k = k + 1;
+        }
+        if ((k == n) && (load8(words + i + k) == 32)) { return 1; }
+        while (load8(words + i) != 32) { i = i + 1; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+# @public — is the last part of the path of `n` bytes at `path` called bin or sbin?
+fn crab_is_bin(path, n): i64 {
+    while ((n > 0) && (load8(path + n - 1) == 47)) { n = n - 1; }
+    var at = n;
+    while ((at > 0) && (load8(path + at - 1) != 47)) { at = at - 1; }
+    if ((n - at == 4) && (load8(path + at) == 115)) { at = at + 1; }
+    if (n - at != 3) { return 0; }
+    return (load8(path + at) == 98) && (load8(path + at + 1) == 105) && (load8(path + at + 2) == 110);
+}
+
+# What sort a file is by its ending, or by its whole name when it has none: `word`, `n` bytes long. CRAB_IC_NONE for one
+# that nobody knows.
+fn crab_sort_of(word, n, ending): i64 {
+    for (var ic = CRAB_IC_LINK; ic <= CRAB_IC_PROGRAM; ic += 1) {
+        var words = crab_names(ic);
+        if (ending == 1) { words = crab_ends(ic); }
+        if (crab_word_in(words, word, n) == 1) { return ic; }
+    }
+    return CRAB_IC_NONE;
+}
+
+# @public — the icon for an entry of kind `kind` called `name`; `bin` 1: its folder is one of programs, and a name
+# without an ending is a program there. CRAB_IC_NONE: a page with the two letters of its ending, for one that nobody
+# knows.
+# ⚠ A name that was found is a path from the pane's folder, and then the folder in it counts.
+fn crab_icon_for(name, kind, bin): i64 {
+    if (kind == CRAB_KIND_DIR) { return CRAB_IC_FOLDER; }
+    if (kind == CRAB_KIND_LINK) { return CRAB_IC_LINK; }
+    var leaf = 0;
+    var dot = 0;
+    var n = 0;
+    while ((n < CRAB_NAME_MAX) && (load8(name + n) != 0)) {
+        if (load8(name + n) == 47) { leaf = n + 1; }
+        if (load8(name + n) == 46) { dot = n; }
+        n = n + 1;
+    }
+    if (leaf > 0) { bin = crab_is_bin(name, leaf); }
+    if (load8(name + leaf) == 46) { bin = 0; }            # a hidden file is none
+    if (dot <= leaf) {
+        if (bin == 1) { return CRAB_IC_PROGRAM; }
+        var known = crab_sort_of(name + leaf, n - leaf, 0);
+        if (known == CRAB_IC_NONE) { return CRAB_IC_FILE; }
+        return known;
+    }
+    var ic = crab_sort_of(name + dot + 1, n - dot - 1, 1);
+    if (ic != CRAB_IC_NONE) { return ic; }
+    # ⚠ `python3.12`: in a folder of programs figures after a dot are a version and no ending.
+    var ch = load8(name + dot + 1);
+    if ((bin == 1) && (ch >= 48) && (ch <= 57)) { return CRAB_IC_PROGRAM; }
+    if (crab_pic_letters(name) == 0) { return CRAB_IC_FILE; }
+    return CRAB_IC_NONE;
+}
+
+# @public — the two letters for `name`: those its ending begins with, in capitals, the first in the low byte. 0 when
+# it has no ending, or one that is not of letters and digits. A name that begins with its only dot has none.
 fn crab_pic_letters(name): i64 {
     var dot = 0;
     var i = 1;
     if (load8(name) == 0) { return 0; }
     while (load8(name + i) != 0) {
         if (load8(name + i) == 46) { dot = i; }
-        if (load8(name + i) == 47) { dot = 0; if (load8(name + i + 1) != 0) { i = i + 1; } }    # the rest is a name of its own
+        # The rest is a name of its own.
+        if (load8(name + i) == 47) { dot = 0; if (load8(name + i + 1) != 0) { i = i + 1; } }
         i = i + 1;
     }
     if (dot == 0) { return 0; }
@@ -37,23 +268,54 @@ fn crab_pic_letters(name): i64 {
     return two;
 }
 
+# ---- drawing --------------------------------------------------------------------------------
+
+# Is the widget in the row of a list, or the cell of a grid, that has the keys?
+fn crab_pic_keys(wgt): i64 {
+    var row = wgt;
+    var up = dh_widget_parent(wgt);
+    while (up != 0) {
+        if ((dh_widget_kind(up) == LIST) || (dh_widget_kind(up) == GRID)) {
+            if (dh_has_keys(up) == 0) { return 0; }
+            return dh_chosen(up) == row;
+        }
+        row = up;
+        up = dh_widget_parent(up);
+    }
+    return 0;
+}
+
+# A picture's ink. ⛔ ON THE ACCENT IT IS THE ONE THAT IS READ THERE: a picture is not text, so the toolkit does not do
+# that.
+fn crab_pic_ink(on): i64 {
+    if (on == 1) { return dh_theme_on_accent(); }
+    return dh_theme_mute();
+}
+
+# What `crab_pic` draws: the entry's name and kind, and whether its folder is one of programs. In the widget's userdata.
+# ⭐ WHAT IT IS, IS ASKED WHEN IT IS DRAWN, and so for the rows in view and not for all of a folder.
+enum CrabPic {
+    CRAB_PC_NAME = 0;
+    CRAB_PC_KIND = 8;
+    CRAB_PC_BIN  = 16;
+    CRAB_PC_SZ   = 24;
+}
+
 fn crab_pic_draw(wgt, sds, clx, cly, clw, clh): i64 {
-    var what = dh_widget_userdata(wgt);
+    var pc = dh_widget_userdata(wgt);
+    if (pc == 0) { return 0; }
+    var name = load64(pc + CRAB_PC_NAME);
+    var kind = load64(pc + CRAB_PC_KIND);
     var size = CRAB_PIC_SMALL;
     if (dh_widget_h(wgt) > 40) { size = CRAB_PIC_LARGE; }
-    # ⛔ ON THE ACCENT IN THE INK THAT IS READ THERE: a picture is not text, so the toolkit does not do that for it.
-    var shade = dh_theme_mute();
-    var on = 0;
-    var row = dh_widget_parent(wgt);
-    if (row != 0) {
-        var lst = dh_widget_parent(row);
-        if (lst != 0) { if (dh_has_keys(lst) == 1) { on = dh_chosen(lst) == row; } }
-    }
-    if (on == 1) { shade = dh_theme_on_accent(); }
+    var on = crab_pic_keys(wgt);
+    var shade = crab_pic_ink(on);
     var x = dh_widget_x(wgt);
     if (size == CRAB_PIC_LARGE) { x = x + 4; }
     var y = dh_widget_y(wgt) + dh_widget_h(wgt) / 2;
-    if ((what & CRAB_PIC_FOLDER) != 0) {
+    var mask = crab_icon(crab_icon_for(name, kind, load64(pc + CRAB_PC_BIN)), size);
+    if (mask != 0) { return dh_draw_mask(sds, mask, size, size, x, y - size / 2, clx, cly, clw, clh, shade); }
+    if (kind == CRAB_KIND_DIR) {
         # A tab and the folder under it: 14 by 12 in a list
         var fw = size * 7 / 8;
         var fh = size * 3 / 4;
@@ -65,7 +327,7 @@ fn crab_pic_draw(wgt, sds, clx, cly, clw, clh): i64 {
     if (on == 0) { dh_fill_rect_clip(sds, x, y - size / 2, size, size, dh_theme_widget(), clx, cly, clw, clh); }
     dh_rect_clip(sds, x, y - size / 2, size, size, shade, clx, cly, clw, clh);
     var two: i64[1];
-    two[0] = what & 65535;
+    two[0] = crab_pic_letters(name);
     if (two[0] == 0) { return 0; }
     var em = size / 2 + 1;
     if (crab_font == 0) { em = CRAB_TEXT_EM; }
@@ -75,13 +337,52 @@ fn crab_pic_draw(wgt, sds, clx, cly, clw, clh): i64 {
       clx, cly, clw, clh, shade);
 }
 
-# The picture for an entry of kind `kind` called `name`, `w` px wide and as high as what it is in.
+# 1 while the rows of a pane whose folder is one of programs are built. Set in `crab_pane`, as `crab_rel_rows` is.
+var crab_rows_bin = 0;
+
+# The picture for an entry of kind `kind` called `name`, `w` px wide and as high as what it is in. ⚠ `name` has to
+# outlive the frame's draw.
 fn crab_pic(parent, name, kind, w): i64 {
-    var what = CRAB_PIC_FOLDER;
-    if (kind != CRAB_KIND_DIR) { what = crab_pic_letters(name); }
-    var p = dh_canvas_new(&crab_pic_draw, what);
+    var pc = dh_falloc(CRAB_PC_SZ);
+    if (pc != 0) {
+        store64(pc + CRAB_PC_NAME, name);
+        store64(pc + CRAB_PC_KIND, kind);
+        store64(pc + CRAB_PC_BIN, crab_rows_bin);
+    }
+    return crab_pic_add(parent, &crab_pic_draw, pc, w);
+}
+
+fn crab_pic_add(parent, draw, what, w): i64 {
+    var p = dh_canvas_new(draw, what);
     dh_widget_set_pref(p, w, 0);
     dh_widget_set_flex(p, 0);
     dh_widget_add_child(parent, p);
     return p;
+}
+
+# Icon `ic` itself, small, in a widget `w` px wide: a volume's disk, and the crab beside Bueller's words. ⛔ NOT FOR
+# ONE THAT HAS NO MASK: nothing stands in for it.
+fn crab_icon_add(parent, ic, w): i64 { return crab_pic_add(parent, &crab_icon_draw, ic, w); }
+fn crab_icon_draw(wgt, sds, clx, cly, clw, clh): i64 {
+    var y = dh_widget_y(wgt) + (dh_widget_h(wgt) - CRAB_PIC_SMALL) / 2;
+    return dh_draw_mask(sds, crab_icon(dh_widget_userdata(wgt), CRAB_PIC_SMALL), CRAB_PIC_SMALL, CRAB_PIC_SMALL,
+      dh_widget_x(wgt), y, clx, cly, clw, clh, crab_pic_ink(crab_pic_keys(wgt)));
+}
+
+# The picture before folder `i` in the sidebar, for dhancha's TREE, which says where: the place called Home has a home,
+# the root a disk, and any other a folder, open while it is open.
+# ⚠ The ink dhancha has for it is that of the row's arrow, and without the keys that is the text's on the chosen row. A
+# picture is quiet there, like a volume's and like those of a list.
+fn crab_ft_pic(ft, i, at): i64 {
+    var f = crab_ft_at(ft, i);
+    if (f == 0) { return 0; }
+    var ic = CRAB_IC_FOLDER;
+    if (load64(at + DH_TP_OPEN) == 1) { ic = CRAB_IC_OPEN; }
+    if (crab_streq_n(f + CRAB_FN_PATH, "/", 2) == 1) { ic = CRAB_IC_DISK; }
+    if (crab_streq_n(f + CRAB_FN_LABEL, "Home", 5) == 1) { ic = CRAB_IC_HOME; }     # only a place has a label
+    var shade = crab_pic_ink(0);
+    if (dh_has_keys(crab_sbtree) == 1) { shade = load64(at + DH_TP_INK); }
+    return dh_draw_mask(load64(at + DH_TP_SDS), crab_icon(ic, CRAB_PIC_SMALL), CRAB_PIC_SMALL, CRAB_PIC_SMALL,
+      load64(at + DH_TP_X), load64(at + DH_TP_Y) + (load64(at + DH_TP_H) - CRAB_PIC_SMALL) / 2, load64(at + DH_TP_CLX),
+      load64(at + DH_TP_CLY), load64(at + DH_TP_CLW), load64(at + DH_TP_CLH), shade);
 }

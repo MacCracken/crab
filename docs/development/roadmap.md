@@ -17,9 +17,9 @@ directions, each drawn full-screen (1280×768) and small (420×560). **All three
 
 | direction | what it gives | where it is |
 |---|---|---|
-| **1a** the two panes | the shell: tree sidebar, toolbar, panes, status line | in, but for 0.15.0 |
-| **1c** the dense view | columns, the large preview, the gallery, transfers, volumes, menus | in part; 0.16.0 and 0.17.0 |
-| **1b** by meaning | asking in words, ranked results, why each one matched | 0.18.0 and 0.19.0 |
+| **1a** the two panes | the shell: tree sidebar, toolbar, panes, status line | in, but for 0.16.0 |
+| **1c** the dense view | columns, the large preview, the gallery, transfers, volumes, menus | in part; 0.17.0 and 0.18.0 |
+| **1b** by meaning | asking in words, ranked results, why each one matched | 0.19.0 and 0.20.0 |
 
 ⛔ **THE CANVAS IS THE SPECIFICATION.** What it draws and crab does not have is missing, and not unnecessary (operator, 2026-12-31). To see it as
 drawn, render it in a browser without its `support.js`, one direction at a time by its anchor (`#1a`, `#1b`, `#1c`, `#2a`, `#2b`).
@@ -42,62 +42,43 @@ Compared 2026-12-31 by rendering both. ⚠ An entry leaves this table when it sh
 
 | the canvas | crab | release |
 |---|---|---|
-| a crab on the button that opens the menu, with its name beside it, and one in the status line after *Bueller…* | three bars, and no crab | Icons |
-| *real icon set to be dropped in*: the chips were put there to hold its place | a folder of two boxes, a page with two letters of the ending | Icons |
-| one pane at a time has tabs with names: "A · src", "B · media", "5" | the letters A and B | 0.15.0 |
-| in a small window the sidebar is a drawer over the pane | it stands beside it and takes two fifths | 0.15.0 |
-| the preview is half the window: a large picture, owner and volume, *Copy to B* and *Rename…* | a column of 153 px with a picture of 64×64 | 0.16.0 |
-| the gallery is one large picture over a strip of small ones | a grid of small ones | 0.16.0 |
-| *Duplicate*, *Move to trash*, *Sort*, *Filter* | neither of the first two; `s` sorts | 0.17.0 |
-| the transfers are a list, each with a bar | one tray for the one that runs | 0.17.0 |
-| smart folders, tags, the index, suggested tags | duplicates in a listing | 0.18.0 |
-| 1b, and *semantically near* in 1a | a find by name | 0.19.0 |
+| one pane at a time has tabs with names: "A · src", "B · media", "5" | the letters A and B | 0.16.0 |
+| in a small window the sidebar is a drawer over the pane | it stands beside it and takes two fifths | 0.16.0 |
+| the preview is half the window: a large picture, owner and volume, *Copy to B* and *Rename…* | a column of 153 px with a picture of 64×64 | 0.17.0 |
+| the gallery is one large picture over a strip of small ones | a grid of small ones | 0.17.0 |
+| *Duplicate*, *Move to trash*, *Sort*, *Filter* | neither of the first two; `s` sorts | 0.18.0 |
+| the transfers are a list, each with a bar | one tray for the one that runs | 0.18.0 |
+| smart folders, tags, the index, suggested tags | duplicates in a listing | 0.19.0 |
+| 1b, and *semantically near* in 1a | a find by name | 0.20.0 |
 
 ## The ladder to 1.0
 
-> ⛔ **The order is the commitment and the number is not.** Numbers have moved four times. Derive the number again at each cut, from what is in it.
+> ⛔ **The order is the commitment and the number is not.** Numbers have moved five times. Derive the number again at each cut, from what is in it.
 
 | release | what somebody can newly do | blocked by |
 |---|---|---|
-| **Next · Icons** | tell a folder, a picture, a program and a text apart at a glance; find the menu by its crab | rekhachitra, which reads SVG, and a tree's row in dhancha |
-| **0.15.0 · One pane at a time** | know what the other pane has without going there; have the tree in a small window | nothing |
-| **0.16.0 · Looking at files** | see a picture large, and what a file is, and act on it from there | nothing |
-| **0.17.0 · Working on files** | duplicate a file, get back what was deleted, copy and rename what was found, sort by pressing a heading | trash: a decision, below |
-| **0.18.0 · The index** (M7) | tags, smart folders, duplicates over the whole disk | ⛔ agnos and daimon, below |
-| **0.19.0 · Asking** (M8) | ask in words, and see why each answer matched | ⛔ 0.18.0, and a table of words |
+| **0.16.0 · One pane at a time** | know what the other pane has without going there; have the tree in a small window | nothing |
+| **0.17.0 · Looking at files** | see a picture large, and what a file is, and act on it from there | nothing |
+| **0.18.0 · Working on files** | duplicate a file, get back what was deleted, copy and rename what was found, sort by pressing a heading | trash: a decision, below |
+| **0.19.0 · The index** (M7) | tags, smart folders, duplicates over the whole disk | ⛔ agnos and daimon, below |
+| **0.20.0 · Asking** (M8) | ask in words, and see why each answer matched | ⛔ 0.19.0, and a table of words |
 | 🏁 **1.0.0** | — | [the criteria](#v10-criteria) |
 
-### Next · Icons
-
-Decided by the operator on 2026-12-31: part of the icon work for all of AGNOS, which comes right after the desktop's new pointers. ⚠ It has no
-number yet. It gets one at its cut, and what is below it moves then.
-- **The crab**, drawn at last: on the button in the place of the three bars, with the menu's arrow beside it, and small in the status line.
-  Bueller stays as quiet as [he is meant to be](mascot.md).
-- **Folders and files**: a folder, an open one for the tree, a link, and a file by what it is (text, picture, sound, video, archive, program,
-  source). An ending that none of them knows keeps today's page with its two letters. In a list at 16 px and in the gallery at 44
-  (`src/pictures.cyr`), and the places and volumes of the sidebar with them.
-- ⛔ **In the theme's ink, like every other mark** ([ADR 0001](../adr/0001-compositor-owns-theming.md)), the crab as well, and in the ink of the
-  accent on the row that has the keys.
-- **From SVG files**, through **rekhachitra**, which reads them over sadish, and smooth at the edges. One set for the whole desktop, so that a folder
-  looks the same everywhere: crab uses it and does not own it. Where the set is missing, crab draws what it draws today.
-- **Chosen by the operator on 2027-01-01, out of four:** folders and the crab are solid, files are drawn in lines. So a folder stands out from the
-  files at a glance. Fifteen drawings on a grid of 24, with lines 1.5 wide that fall on whole pixels at 16: folder, open folder, home, disk, file,
-  text, source, font, picture, sound, video, archive, program, link and the crab.
-
-### 0.15.0 · One pane at a time
+### 0.16.0 · One pane at a time
 
 - Tabs in place of A and B, where one pane is shown: each with the name of its folder, and how many entries (2a).
 - The sidebar as a drawer in a small window: over the pane, which is dimmed; Esc, a press beside it or a choice closes it (1a, small).
 - The preview below the list in a small window (2a, small).
 
-### 0.16.0 · Looking at files
+### 0.17.0 · Looking at files
 
 - The preview takes half the window beside one pane (1c, 2a), with a large picture. ⚠ A picture larger than 64×64 needs a cache of another size;
   what a decode costs is the table in `src/app.cyr`, and about 1024×1024 is the most it takes today.
 - The owner, the rights and the volume; *Copy to B* and *Rename…* as buttons.
 - The gallery as one large picture over a strip of small ones (1c).
+- A thumbnail of an SVG file, through rekhachitra, which crab has for its icons. ⚠ With `rkc_patience`: a file of a stranger's may take long.
 
-### 0.17.0 · Working on files
+### 0.18.0 · Working on files
 
 - Copy, move, rename and delete on what was found, which ADR 0002 asks for. ⛔ By giving the verbs the folder and the name apart, and not by
   letting a name have a `/` in it.
@@ -108,7 +89,7 @@ number yet. It gets one at its cut, and what is below it moves then.
 - Duplicates in a listing compared byte for byte. Today the first 64 KB and the size have to be the same, and crab says "duplicate" and not
   "identical" for that reason.
 
-### 0.18.0 · The index (M7)
+### 0.19.0 · The index (M7)
 
 daimon has all of it since 2.5.4, under `/v1/files`: an index of the files below the operator's roots and its state, tags and ratings with
 suggestions, six smart folders with counts, and duplicates by whole content.
@@ -119,7 +100,7 @@ suggestions, six smart folders with counts, and duplicates by whole content.
 - ⛔ crab runs without daimon as it does today, and then says that there is no index. It keeps none of its own.
 - ⚠ A machine that may have a battery reads as *unknown* on agnos, and an index walk runs there, though the canvas has it pause.
 
-### 0.19.0 · Asking (M8)
+### 0.20.0 · Asking (M8)
 
 daimon ranks files for a question and says why, by words since 2.5.5, and by meaning since 2.5.6 when it is given a table of word vectors.
 - The question in the field that finds by name today; a MATCH column; facets for kind, date, size and place; *why it matched* and *appears in*;
@@ -142,10 +123,8 @@ Each of these is real and has no release, because nobody has asked for it or bec
 
 | what | release | gated on | verified |
 |---|---|---|---|
-| the index, tags, smart folders | 0.18.0 | nothing on agnos starts daimon with an index (**agnos** 1.59.1); no caller identity before 2.7.x (**daimon** 2.6.0) | 2026-12-31 |
-| asking by meaning | 0.19.0 | no table of word vectors comes with the system (**agnos** 1.59.1) | 2026-12-31 |
-| icons from SVG files | Icons | nothing in AGNOS reads SVG yet: **rekhachitra**, over **sadish**, is begun and draws nothing so far | 2026-12-31 |
-| a picture before a folder in the tree | Icons | a TREE's row is an arrow and a name (**dhancha** 0.16.0) | 2026-12-31 |
+| the index, tags, smart folders | 0.19.0 | nothing on agnos starts daimon with an index (**agnos** 1.59.1); no caller identity before 2.7.x (**daimon** 2.6.0) | 2026-12-31 |
+| asking by meaning | 0.20.0 | no table of word vectors comes with the system (**agnos** 1.59.1) | 2026-12-31 |
 
 ## v1.0 criteria
 
@@ -265,10 +244,10 @@ why, is recorded in `ci.yml` itself.
   edit in the most sensitive file" framing no longer holds; the cost is now mostly in tests.
   **Re-count at the cut, never quote this number.** ⛔ Its own change, suite run before and after.
 - **Bring the agnos harness into this repo.** Both real defects crab has ever shipped were agnos-runtime behaviour no host test can see, and
-  the harnesses that can are `agnos/scripts/harness/crab-*.py`. ⚠ Four of them count on a window of 380 by 220 (`crab-button`, `crab-door`,
-  `crab-drop`, `crab-pointer`), which crab no longer opens. ⚠ What driving crab under QEMU has cost to learn: a burst of Enter starts a second
-  compositor; a key has to be held over a frame, but not until it repeats; the pointer needs its time to arrive before a press; and a retry
-  that does not look first types into what it is testing.
+  the harnesses that can are `agnos/scripts/harness/crab-*.py`. ⚠ They know crab's window and its door by the
+  numbers in `_crabaim.py` there, which have to move with crab's. ⚠ What driving crab under QEMU has cost to learn: a burst of Enter starts a
+  second compositor; a key has to be held over a frame, but not until it repeats; the pointer needs its time to arrive before a press; and a
+  retry that does not look first types into what it is testing.
 
 The parts a green CI still does not prove:
 
@@ -320,7 +299,6 @@ The parts a green CI still does not prove:
 
 - **The stat trace cannot be switched on where it is needed**: on agnos the compositor starts crab, so `CRAB_STAT_TRACE=1` set in a shell never
   reaches it.
-- **Newer tags**: chitra 1.5.0 (crab has 1.4.2). ⚠ By the procedure above, and not with a feature.
 
 ---
 
