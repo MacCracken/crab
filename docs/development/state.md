@@ -24,8 +24,12 @@
 
 ## Version
 
-**`VERSION` reads `0.14.0`** and the CHANGELOG header agrees, 2026-12-31. The commit, the tag and the push are the
+**`VERSION` reads `0.14.1`** and the CHANGELOG header agrees, 2026-12-31. The commit, the tag and the push are the
 operator's: re-run `git describe --tags` and `git log --oneline -3` before restating this.
+
+**0.14.1 contents — setu 0.13.0 and cylander 0.4.1.** Nothing in `src/` moved. On agnos the window keeps its content while it is resized, and crab tells the
+desktop when it is done. Host **404,256 B**, agnos **671,856 B** under DCE, +4,128 on each. The suites and render_test count what they did at 0.14.0.
+Seen on agnos 1.59.2 with aethersafha 0.20.0 in QEMU: opened from the launcher, maximized, put back, closed, resized by its edge, driven by keys. ⚠ Not on iron.
 
 **0.14.0 contents — the window as the canvas draws it.** crab opens at **940x520** (`CRAB_WIN_W`/`_H`, `src/window.cyr`)
 with the sidebar open. `crab_pane_head` makes a pane's header: a line of accent along its top, the path from `~`, how many entries. `src/status.cyr` counts

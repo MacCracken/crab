@@ -1,6 +1,6 @@
-# Handoff — **0.14.0: the window as the canvas draws it. 0.13.0: the tree of folders and the toolbar, as the canvas draws them. 0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
+# Handoff — **0.14.1: setu 0.13.0 and cylander 0.4.1, and nothing else. 0.14.0: the window as the canvas draws it. 0.13.0: the tree of folders and the toolbar, as the canvas draws them. 0.12.2: the desktop's colours, and where the keys go. 0.12.1: the window from cylander. 0.12.0: whole names in folders, thumbnails that give their memory back, `--version`, cyrius 6.7.24, AGPL-3.0-only. 0.11.4's whole names and 0.11.2's P(-1) below it**
 
-> ⭐⭐ **2026-12-31. `VERSION` reads 0.14.0 and the CHANGELOG header agrees.**
+> ⭐⭐ **2026-12-31. `VERSION` reads 0.14.1 and the CHANGELOG header agrees.** It moved two libraries and no line of `src/`.
 >
 > ## 0.14.0 — the window as the canvas draws it
 >

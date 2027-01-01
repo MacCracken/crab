@@ -2,6 +2,19 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.14.1] — 2026-12-31 — the window while it is resized
+
+### Fixed
+
+- **On agnos the window keeps its content while it is resized.** The buffer that a new size replaced was freed while the desktop could still be drawing from
+  it, and then the window was empty for a frame, at any step of a dragged edge.
+- **crab says goodbye to the desktop when it ends**, so that aethersafha does not take it for a crash on Linux either.
+
+### Changed
+
+- setu 0.11.0 → **0.13.0** and cylander 0.3.0 → **0.4.1**. Nothing in `src/` moved: the 39 functions of the two that crab and its tests call take what they took, and
+  `render_test`'s picture is byte for byte the one of 0.14.0.
+
 ## [0.14.0] — 2026-12-31 — the window as the canvas draws it
 
 ### What an operator sees

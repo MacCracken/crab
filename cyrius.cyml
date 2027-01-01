@@ -138,7 +138,7 @@ modules = ["dist/dhancha.cyr"]
 [deps.setu]
 git = "https://github.com/MacCracken/setu.git"
 # path = "../setu"
-tag = "0.11.0"
+tag = "0.13.0"
 modules = ["dist/setu.cyr"]
 
 # takhti — the clipboard of aethersafha, for cylander. crab does not copy or paste text yet.
@@ -153,7 +153,7 @@ modules = ["dist/takhti.cyr"]
 [deps.cylander]
 git = "https://github.com/MacCracken/cylander.git"
 # path = "../cylander"
-tag = "0.3.0"
+tag = "0.4.1"
 modules = ["dist/cylander.cyr"]
 
 # chitra (चित्र — image) — CPU raster decode (PNG/JPEG/GIF/BMP) for THUMBNAILS only. The preview's

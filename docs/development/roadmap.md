@@ -300,7 +300,7 @@ The parts a green CI still does not prove:
 
 - **The stat trace cannot be switched on where it is needed**: on agnos the compositor starts crab, so `CRAB_STAT_TRACE=1` set in a shell never
   reaches it.
-- **Newer tags**: setu 0.12.0 and chitra 1.5.0 (crab has 0.11.0 and 1.4.2). ⚠ By the procedure above, and not with a feature.
+- **Newer tags**: chitra 1.5.0 (crab has 1.4.2). ⚠ By the procedure above, and not with a feature.
 
 ---
 
